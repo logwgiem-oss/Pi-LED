@@ -408,8 +408,13 @@ class MohuanApp:
     def handle_remote_command(self, data):
         command = data.get("command")
         if command == "power":
-            # Use the exact same handler as the touchscreen power button.
-            self.toggle_power()
+            # Honour explicit on/off requests; retain toggle for older shortcuts.
+            requested = data.get("on")
+            if isinstance(requested, bool):
+                if self.power != requested:
+                    self.toggle_power()
+            else:
+                self.toggle_power()
         elif command == "colour":
             # Siri can send a preset name or a hex colour.
             presets = {
