@@ -1,3 +1,2 @@
-# Core UI uses Python's standard-library Tkinter.
-# BLE and web API dependencies will be added after confirming
-# the Raspberry Pi OS version and BJ_LED protocol.
+# Python Bluetooth Low Energy library
+bleak>=0.21
