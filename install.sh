@@ -11,7 +11,7 @@ APPS_DIR="$HOME/.local/share/applications"
 DESKTOP_DIR="$HOME/Desktop"
 
 echo "Installing Pi-LED for the current user…"
-REQUIRED_PACKAGES=(python3-venv python3-full python3-tk bluez git alsa-utils openssl)
+REQUIRED_PACKAGES=(python3-venv python3-full python3-tk bluez git alsa-utils ffmpeg openssl)
 MISSING=()
 for package in "${REQUIRED_PACKAGES[@]}"; do
   dpkg -s "$package" >/dev/null 2>&1 || MISSING+=("$package")
@@ -41,6 +41,7 @@ if [[ "$SOURCE_DIR" != "$INSTALL_DIR" ]]; then
   cp "$SOURCE_DIR/requirements.txt" "$INSTALL_DIR/requirements.txt"
   mkdir -p "$INSTALL_DIR/assets"
   cp "$SOURCE_DIR/assets/pi-led.svg" "$INSTALL_DIR/assets/pi-led.svg"
+  if [[ -f "$SOURCE_DIR/Alarm.m4a" ]]; then cp "$SOURCE_DIR/Alarm.m4a" "$INSTALL_DIR/Alarm.m4a"; fi
 fi
 
 python3 -m venv "$VENV"
