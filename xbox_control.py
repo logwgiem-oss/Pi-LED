@@ -13,6 +13,29 @@ from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "pi-led" / "xbox.json"
 PORT = 5050
+# Console network details supplied by the user.
+XBOX_IP = "192.168.1.187"
+XBOX_MAC = "50-1A-C5-CC-70-DA"
+
+
+def _send_magic_packet():
+    """Try standard Wake-on-LAN using the console's wireless MAC address."""
+    mac = bytes.fromhex(XBOX_MAC.replace("-", "").replace(":", ""))
+    if len(mac) != 6:
+        raise ValueError("Xbox MAC address must contain 6 bytes")
+    packet = b"\xff" * 6 + mac * 16
+    errors = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for destination in ((XBOX_IP, 9), ("192.168.1.255", 9),
+                            (XBOX_IP, 7), ("192.168.1.255", 7)):
+            try:
+                sock.sendto(packet, destination)
+            except OSError as exc:
+                errors.append(str(exc))
+    if errors and len(errors) == 4:
+        raise OSError("; ".join(errors))
+    return {"name": "Xbox One", "address": XBOX_IP}
 # Known console address supplied by the user; direct discovery avoids relying only on broadcast.
 XBOX_IP = "192.168.1.187"
 
@@ -161,7 +184,8 @@ def wake_saved():
     """Send the SmartGlass power-on packet to the saved Xbox."""
     record = load_saved()
     if not record:
-        raise RuntimeError("No Xbox saved yet. Run Xbox discovery once while it is awake.")
+        # Fall back to standard Wake-on-LAN using the known console MAC.
+        return _send_magic_packet()
     payload = _sg_string(record["liveid"])
     packet = struct.pack("!HHH", 0xDD02, len(payload), 2) + payload
     destinations = [
