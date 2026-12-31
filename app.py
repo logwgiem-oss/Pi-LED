@@ -361,7 +361,7 @@ class MohuanApp:
             return
         try:
             self.audio_process = subprocess.Popen(
-                [player, "-nodisp", "-autoexit", "-loglevel", "quiet", "-loop", "0", str(ALARM_FILE)],
+                [player, "-nodisp", "-autoexit", "-loglevel", "quiet", "-loop", "-1", str(ALARM_FILE)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
             self.audio_reactive_stop.clear()
