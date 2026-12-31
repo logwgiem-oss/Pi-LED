@@ -22,6 +22,17 @@ if (("${#MISSING[@]}" > 0)); then
 fi
 
 mkdir -p "$INSTALL_DIR" "$ICON_DIR" "$APPS_DIR"
+
+# Keep a copy of the currently installed app files before replacing them.
+if [[ -f "$INSTALL_DIR/app.py" ]]; then
+  BACKUP_DIR="$HOME/.local/share/pi-led-backups/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$BACKUP_DIR"
+  for file in app.py mohuan.py remote.py xbox_control.py requirements.txt; do
+    [[ -f "$INSTALL_DIR/$file" ]] && cp -p "$INSTALL_DIR/$file" "$BACKUP_DIR/$file"
+  done
+  echo "Previous app files backed up to: $BACKUP_DIR"
+fi
+
 if [[ "$SOURCE_DIR" != "$INSTALL_DIR" ]]; then
   cp "$SOURCE_DIR/app.py" "$INSTALL_DIR/app.py"
   cp "$SOURCE_DIR/mohuan.py" "$INSTALL_DIR/mohuan.py"
