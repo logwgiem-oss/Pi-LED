@@ -21,7 +21,7 @@ CONFIG_DIR = Path.home() / ".config" / "pi-led"
 BUTTONS_FILE = CONFIG_DIR / "buttons.json"
 SOUND_FILE = Path(tempfile.gettempdir()) / "pi-led-alarm.wav"
 ACTION_LABELS = {
-    "flash_red": "Flash red",
+    "flash_red": "Fade red, then off",
     "sound": "Play alarm sound",
     "wait": "Wait 1 second",
     "stop": "Stop sequence",
@@ -274,18 +274,22 @@ class MohuanApp:
             self.root.after(1000, self._run_next_action)
         elif kind == "flash_red":
             if not self.device_address:
-                self.status.config(text="Flash red needs a selected BJ_LED")
+                self.status.config(text="Fade red needs a selected BJ_LED")
                 self.sequence_running = False
                 return
-            self._send_led_packet(
-                make_colour_packet((255, 0, 0), int(self.brightness.get() * 255 / 100)),
-                "flash red"
-            )
-            self.root.after(350, self._run_next_action)
+            from mohuan import make_effect_packet
+            self._send_led_packet(make_effect_packet(0x01, speed=0x03), "red fade effect")
+            self.root.after(4000, self._finish_red_fade)
         elif kind == "stop":
             self.stop_all()
         else:
             self.root.after(10, self._run_next_action)
+
+    def _finish_red_fade(self):
+        if not self.sequence_running:
+            return
+        self._send_led_packet(make_power_packet(False), "turn LEDs off after red fade")
+        self.root.after(300, self._run_next_action)
 
     def play_alarm(self):
         if not shutil.which("aplay"):
