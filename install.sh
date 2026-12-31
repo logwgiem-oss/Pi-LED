@@ -51,6 +51,11 @@ if [[ -d "\$SOURCE_DIR/.git" ]]; then
   cp "\$SOURCE_DIR/mohuan.py" "\$INSTALL_DIR/mohuan.py"
   cp "\$SOURCE_DIR/remote.py" "\$INSTALL_DIR/remote.py"
   cp "\$SOURCE_DIR/xbox_control.py" "\$INSTALL_DIR/xbox_control.py"
+  cp "\$SOURCE_DIR/requirements.txt" "\$INSTALL_DIR/requirements.txt"
+fi
+# Install updated dependencies only when the Xbox SmartGlass module is missing.
+if ! "\$VENV/bin/python" -c "from xbox.sg.console import Console" >/dev/null 2>&1; then
+  "\$VENV/bin/python" -m pip install -r "\$INSTALL_DIR/requirements.txt"
 fi
 exec "\$VENV/bin/python" "\$INSTALL_DIR/app.py"
 EOF
