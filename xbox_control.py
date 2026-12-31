@@ -13,6 +13,8 @@ from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "pi-led" / "xbox.json"
 PORT = 5050
+# Known console address supplied by the user; direct discovery avoids relying only on broadcast.
+XBOX_IP = "192.168.1.187"
 
 
 def _sg_string(value):
@@ -97,7 +99,7 @@ def discover_and_save():
     found = {}
     parse_errors = []
     received = 0
-    destinations = [("255.255.255.255", PORT), ("239.255.255.250", PORT)]
+    destinations = [(XBOX_IP, PORT), ("255.255.255.255", PORT), ("239.255.255.250", PORT)]
     subnet_broadcast = _local_broadcast_address()
     if subnet_broadcast and subnet_broadcast != "255.255.255.255":
         destinations.insert(0, (subnet_broadcast, PORT))
