@@ -237,7 +237,7 @@ class MohuanApp:
         colour_canvas.create_window((0, 0), window=colour_row, anchor="nw")
         colour_row.bind("<Configure>", lambda _e: colour_canvas.configure(scrollregion=colour_canvas.bbox("all")))
         for name, value in [
-            ("Red", "#ef4444"), ("Blue", "#3b82f6"), ("Green", "#22c55e"),
+            ("Red", "#ff0002"), ("Blue", "#3b82f6"), ("Green", "#22c55e"),
             ("Purple", "#8000ff"), ("Amber", "#ffbf00"), ("White", "#ffffff"),
             ("Cyan", "#06b6d4"), ("Pink", "#ff0080"), ("Orange", "#ff8000"),
             ("Yellow", "#ffff00"), ("Teal", "#00bfa5"), ("Warm", "#ffbf80")
@@ -413,7 +413,7 @@ class MohuanApp:
         elif command == "colour":
             # Siri can send a preset name or a hex colour.
             presets = {
-                "red": "#ef4444", "blue": "#3b82f6", "green": "#22c55e",
+                "red": "#ff0002", "blue": "#3b82f6", "green": "#22c55e",
                 "purple": "#8000ff", "amber": "#ffbf00", "white": "#ffffff",
                 "cyan": "#06b6d4", "pink": "#ff0080", "orange": "#ff8000",
                 "yellow": "#ffff00", "teal": "#00bfa5", "warm": "#ffbf80"
