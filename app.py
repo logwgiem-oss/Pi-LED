@@ -28,7 +28,7 @@ ACTION_LABELS = {
 
 def make_alarm_wav():
     """Create a short, moderate-volume two-tone alert using the Python standard library."""
-    rate, duration, volume = 22050, 1.8, 0.22
+    rate, duration, volume = 22050, 3.2, 0.24
     with wave.open(str(SOUND_FILE), "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
@@ -36,8 +36,9 @@ def make_alarm_wav():
         frames = bytearray()
         for i in range(int(rate * duration)):
             t = i / rate
-            freq = 660 if int(t / 0.3) % 2 == 0 else 880
-            fade = min(1.0, t / 0.04, (duration - t) / 0.06)
+            pulse = int(t / 0.16) % 6
+            freq = (740, 880, 740, 988, 740, 988)[pulse]
+            fade = min(1.0, t / 0.015, (duration - t) / 0.04)
             sample = int(32767 * volume * max(0, fade) *
                          math.sin(2 * math.pi * freq * t))
             frames.extend(sample.to_bytes(2, "little", signed=True))
@@ -143,11 +144,14 @@ class MohuanApp:
         tk.Button(action_bar, text="COLOUR WHEEL", command=self.open_colour_wheel,
                   bg="#334155", fg=TEXT, relief="flat",
                   font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
-        tk.Button(action_bar, text="FADE RED", command=self.fade_red_action,
+        tk.Button(action_bar, text="ALARM", command=self.fade_red_action,
                   bg="#991b1b", fg="white", relief="flat",
                   font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
-        tk.Button(action_bar, text="SOUND ALARM", command=self.play_alarm,
+        tk.Button(action_bar, text="RAINBOW", command=lambda:self.run_effect(0x0b, "Rainbow fade"),
                   bg="#7c3aed", fg="white", relief="flat",
+                  font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
+        tk.Button(action_bar, text="COLOUR JUMP", command=lambda:self.run_effect(0x14, "Colour jump"),
+                  bg="#0f766e", fg="white", relief="flat",
                   font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
 
         footer = tk.Frame(self.root, bg=BG)
@@ -200,8 +204,17 @@ class MohuanApp:
         self.sequence = [{"type": "flash_red"}]
         self.sequence_index = 0
         self.sequence_running = True
-        self.status.config(text="Running red fade")
+        self.status.config(text="Alarm: red fade and sound")
+        self.play_alarm()
         self._run_next_action()
+
+    def run_effect(self, effect_id, label):
+        if not self.device_address:
+            self.status.config(text=f"{label} needs a selected BJ_LED")
+            return
+        self.stop_all(update_status=False)
+        from mohuan import make_effect_packet
+        self._send_led_packet(make_effect_packet(effect_id, speed=3), label)
 
     def _run_next_action(self):
         if not self.sequence_running:
