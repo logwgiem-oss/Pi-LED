@@ -8,6 +8,7 @@ import re
 import socket
 import struct
 import subprocess
+import time
 from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "pi-led" / "xbox.json"
@@ -68,7 +69,7 @@ def _parse_discovery_response(packet, address):
 
 def discover_and_save():
     """Discover an awake Xbox One and save its SmartGlass identity."""
-    payload = struct.pack("!IHHH", 0, 0x08, 0, 2)
+    payload = struct.pack("!IHHH", 0, 0x06, 0, 2)
     packet = struct.pack("!HHH", 0xDD00, len(payload), 0) + payload
     found = {}
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -81,7 +82,7 @@ def discover_and_save():
                 sock.sendto(packet, destination)
             except OSError:
                 pass
-        deadline = __import__("time").monotonic() + 4.0
+        deadline = time.monotonic() + 4.0
         while __import__("time").monotonic() < deadline:
             try:
                 response, sender = sock.recvfrom(4096)
