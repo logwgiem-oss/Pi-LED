@@ -11,7 +11,7 @@ APPS_DIR="$HOME/.local/share/applications"
 DESKTOP_DIR="$HOME/Desktop"
 
 echo "Installing Pi-LED for the current user…"
-REQUIRED_PACKAGES=(python3-venv python3-full python3-tk bluez git alsa-utils)
+REQUIRED_PACKAGES=(python3-venv python3-full python3-tk bluez git alsa-utils openssl)
 MISSING=()
 for package in "${REQUIRED_PACKAGES[@]}"; do
   dpkg -s "$package" >/dev/null 2>&1 || MISSING+=("$package")
@@ -34,7 +34,7 @@ fi
 
 python3 -m venv "$VENV"
 "$VENV/bin/python" -m pip install --upgrade pip
-"$VENV/bin/python" -m pip install --extra-index-url https://pypi.org/simple -r "$INSTALL_DIR/requirements.txt"
+"$VENV/bin/python" -m pip install -r "$INSTALL_DIR/requirements.txt"
 
 cp "$INSTALL_DIR/assets/pi-led.svg" "$ICON_DIR/pi-led.svg"
 
@@ -54,9 +54,6 @@ if [[ -d "\$SOURCE_DIR/.git" ]]; then
   cp "\$SOURCE_DIR/requirements.txt" "\$INSTALL_DIR/requirements.txt"
 fi
 # Install updated dependencies only when the Xbox SmartGlass module is missing.
-if ! "\$VENV/bin/python" -c "from xbox.sg.console import Console" >/dev/null 2>&1; then
-  "\$VENV/bin/python" -m pip install --extra-index-url https://pypi.org/simple -r "\$INSTALL_DIR/requirements.txt"
-fi
 exec "\$VENV/bin/python" "\$INSTALL_DIR/app.py"
 EOF
 chmod 755 "$INSTALL_DIR/launch.sh"
