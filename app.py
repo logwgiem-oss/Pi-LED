@@ -8,6 +8,7 @@ import math
 import queue
 import shutil
 import subprocess
+import struct
 import threading
 import tkinter as tk
 import wave
@@ -112,6 +113,8 @@ class MohuanApp:
         self.sequence_index = 0
         self.sequence_running = False
         self.audio_process = None
+        self.audio_analysis_process = None
+        self.audio_reactive_stop = threading.Event()
         self.device_config = Path.home() / ".config" / "pi-led" / "device.json"
         self._load_saved_device()
         self.ble_connection = PersistentBLEConnection(
@@ -299,14 +302,12 @@ class MohuanApp:
         wheel.bind("<Button-1>", pick)
 
     def fade_red_action(self):
-        """Run the built-in red-fade action without creating a custom button."""
+        """Play the alarm while pulsing red LED brightness from its audio level."""
         self.stop_all(update_status=False)
-        self.sequence = [{"type": "flash_red"}]
-        self.sequence_index = 0
-        self.sequence_running = True
-        self.status.config(text="Alarm: red fade and sound")
+        if not self.device_address:
+            self.status.config(text="Alarm needs a selected BJ_LED")
+            return
         self.play_alarm()
-        self._run_next_action()
 
     def run_effect(self, effect_id, label):
         if not self.device_address:
@@ -354,22 +355,69 @@ class MohuanApp:
             self.status.config(text="Alarm.m4a not found • add it beside app.py in the Pi-LED repository")
             return
         player = shutil.which("ffplay")
-        if not player:
-            self.status.config(text="Alarm playback needs ffmpeg/ffplay • install ffmpeg")
+        decoder = shutil.which("ffmpeg")
+        if not player or not decoder:
+            self.status.config(text="Alarm sync needs ffmpeg and ffplay • install ffmpeg")
             return
         try:
             self.audio_process = subprocess.Popen(
                 [player, "-nodisp", "-autoexit", "-loglevel", "quiet", "-loop", "0", str(ALARM_FILE)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
-            self.status.config(text="Playing Alarm.m4a • press STOP to end")
+            self.audio_reactive_stop.clear()
+            self._start_audio_reactive_led(decoder)
+            self.status.config(text="Alarm playing • LED brightness follows the sound • press STOP")
         except OSError as exc:
             self.status.config(text=f"Could not play alarm sound: {exc}")
+
+    def _start_audio_reactive_led(self, decoder):
+        """Decode the alarm to small audio samples and map loudness to red brightness."""
+        def follow_audio():
+            command = [
+                decoder, "-hide_banner", "-loglevel", "error",
+                "-stream_loop", "-1", "-i", str(ALARM_FILE),
+                "-f", "s16le", "-ac", "1", "-ar", "8000", "pipe:1"
+            ]
+            process = None
+            pending = threading.Event()
+            try:
+                process = subprocess.Popen(command, stdout=subprocess.PIPE,
+                                           stderr=subprocess.DEVNULL, bufsize=0)
+                self.audio_analysis_process = process
+                previous = 0.0
+                while not self.audio_reactive_stop.is_set():
+                    chunk = process.stdout.read(1600)
+                    if len(chunk) < 1600:
+                        break
+                    samples = struct.unpack("<800h", chunk)
+                    rms = math.sqrt(sum(sample * sample for sample in samples) / len(samples))
+                    level = min(1.0, rms / 9000.0)
+                    previous = previous * 0.55 + level * 0.45
+                    brightness = int(10 + previous * 245)
+                    if not pending.is_set() and self.device_address:
+                        pending.set()
+                        packet = make_colour_packet((255, 0, 0), brightness)
+                        def completed(_error):
+                            pending.clear()
+                        self.ble_connection.send(packet, completed)
+            except (OSError, ValueError, struct.error):
+                pass
+            finally:
+                if process and process.poll() is None:
+                    process.terminate()
+                if process and process.stdout:
+                    process.stdout.close()
+                self.audio_analysis_process = None
+        threading.Thread(target=follow_audio, daemon=True).start()
 
     def stop_all(self, update_status=True):
         self.sequence_running = False
         self.sequence = []
         self.sequence_index = 0
+        self.audio_reactive_stop.set()
+        if self.audio_analysis_process and self.audio_analysis_process.poll() is None:
+            self.audio_analysis_process.terminate()
+        self.audio_analysis_process = None
         if self.audio_process and self.audio_process.poll() is None:
             self.audio_process.terminate()
         self.audio_process = None
