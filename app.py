@@ -372,13 +372,16 @@ class MohuanApp:
             self.status.config(text="Alarm sync needs ffmpeg and ffplay • install ffmpeg")
             return
         try:
+            self.audio_reactive_stop.clear()
+            # Set the strip to red immediately so it does not remain on the
+            # previous colour while the audio decoder starts.
+            self._send_led_packet(make_colour_packet((255, 0, 0), 35), "alarm red start")
             self.audio_process = subprocess.Popen(
                 [player, "-nodisp", "-autoexit", "-loglevel", "quiet", "-loop", "-1", str(ALARM_FILE)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
-            self.audio_reactive_stop.clear()
             self._start_audio_reactive_led(decoder)
-            self.status.config(text="Alarm playing • LED brightness follows the sound • press STOP")
+            self.status.config(text="Alarm playing • red brightness follows all three 2.5-second sounds • press STOP")
         except OSError as exc:
             self.status.config(text=f"Could not play alarm sound: {exc}")
 
@@ -401,7 +404,7 @@ class MohuanApp:
                     # Pipe reads can return fewer bytes than requested; collect a full
                     # analysis window instead of accidentally exiting on a short read.
                     chunks = []
-                    remaining = 1600
+                    remaining = 800
                     while remaining and not self.audio_reactive_stop.is_set():
                         part = process.stdout.read(remaining)
                         if not part:
@@ -411,10 +414,10 @@ class MohuanApp:
                     if remaining or self.audio_reactive_stop.is_set():
                         break
                     chunk = b"".join(chunks)
-                    samples = struct.unpack("<800h", chunk)
+                    samples = struct.unpack("<400h", chunk)
                     rms = math.sqrt(sum(sample * sample for sample in samples) / len(samples))
-                    level = min(1.0, rms / 4500.0)
-                    previous = previous * 0.35 + level * 0.65
+                    level = min(1.0, rms / 3500.0)
+                    previous = previous * 0.55 + level * 0.45
                     brightness = int(35 + previous * 220)
                     if not pending.is_set() and self.device_address:
                         pending.set()
