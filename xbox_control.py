@@ -156,25 +156,45 @@ def load_saved():
 
 
 def wake_saved():
-    """Send the SmartGlass power-on packet to the saved Xbox."""
+    """Wake the remembered Xbox using Homey’s local SmartGlass power-on flow."""
     record = load_saved()
     if not record:
-        # Fall back to standard Wake-on-LAN using the known console MAC.
-        return _send_magic_packet()
+        record = discover_and_save()
+
     payload = _sg_string(record["liveid"])
     packet = struct.pack("!HHH", 0xDD02, len(payload), 2) + payload
-    destinations = [
-        (record["address"], PORT),
-        ("255.255.255.255", PORT),
-        ("239.255.255.250", PORT),
-    ]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for attempt in range(3):
-            for destination in destinations:
-                try:
-                    sock.sendto(packet, destination)
-                except OSError:
-                    if destination[0] == record["address"]:
-                        raise
-    return record
+        for _attempt in range(5):
+            sock.sendto(packet, (record["address"], PORT))
+            time.sleep(1.0)
+
+    # Match Homey: verify the console is discoverable again after the wake sends.
+    deadline = time.monotonic() + 8.0
+    while time.monotonic() < deadline:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            probe.settimeout(0.5)
+            probe.bind(("", 0))
+            discovery_payload = struct.pack("!IHHH", 0, 3, 0, 2)
+            discovery = struct.pack("!HHH", 0xDD00, len(discovery_payload), 0) + discovery_payload
+            probe.sendto(discovery, (record["address"], PORT))
+            try:
+                response, sender = probe.recvfrom(8192)
+                found = _parse_discovery_response(response, sender[0])
+                if found.get("liveid") == record["liveid"]:
+                    return record
+            except socket.timeout:
+                pass
+        except OSError:
+            pass
+        finally:
+            probe.close()
+        time.sleep(0.5)
+
+    raise RuntimeError(
+        "The Xbox did not reappear during SmartGlass verification. "
+        "Wake packets were sent, but waking the console was not confirmed."
+    )
