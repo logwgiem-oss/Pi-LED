@@ -261,9 +261,15 @@ class MohuanApp:
         tk.Button(action_bar, text="COLOUR JUMP", command=lambda:self.run_effect(0x14, "Colour jump"),
                   bg="#0f766e", fg="white", relief="flat",
                   font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
-        tk.Button(action_bar, text="XBOX SCAN", command=self.start_xbox_discovery,
-                  bg="#2563eb", fg="white", relief="flat",
-                  font=("Arial", 7, "bold")).pack(side="left", expand=True, fill="x", padx=2)
+        xbox_bar = tk.Frame(self.root, bg=BG)
+        xbox_bar.pack(fill="x", padx=8, pady=(4, 0))
+        self.xbox_scan_button = tk.Button(
+            xbox_bar, text="FIND XBOX", command=self.start_xbox_discovery,
+            bg="#2563eb", fg="white", activebackground="#1d4ed8",
+            activeforeground="white", relief="flat",
+            font=("Arial", 10, "bold"), height=2
+        )
+        self.xbox_scan_button.pack(fill="x", expand=True)
 
         footer = tk.Frame(self.root, bg=BG)
         footer.pack(side="bottom", fill="x", padx=8, pady=3)
@@ -389,12 +395,18 @@ class MohuanApp:
 
     def start_xbox_discovery(self):
         """Start SmartGlass discovery from the touchscreen."""
-        self.status.config(text="Xbox: searching for console…")
-        threading.Thread(
-            target=self._xbox_worker,
-            args=("xbox_discover",),
-            daemon=True
-        ).start()
+        self.status.config(text="Xbox scan started — searching on your network…")
+        self.xbox_scan_button.config(state="disabled", text="SEARCHING FOR XBOX…")
+        try:
+            worker = threading.Thread(
+                target=self._xbox_worker,
+                args=("xbox_discover",),
+                daemon=True
+            )
+            worker.start()
+        except Exception as exc:
+            self.xbox_scan_button.config(state="normal", text="FIND XBOX")
+            self.status.config(text=f"Could not start Xbox scan: {exc}")
 
     def show_siri_help(self):
         if not self.remote_server:
@@ -610,8 +622,12 @@ class MohuanApp:
                 self.connection_label.config(text="Bluetooth disconnected • will reconnect on next command", fg="#fbbf24")
         elif kind in ("command", "command_error", "xbox_result"):
             self.status.config(text=payload)
+            if kind == "xbox_result" and hasattr(self, "xbox_scan_button"):
+                self.xbox_scan_button.config(state="normal", text="FIND XBOX")
         elif kind == "xbox_error":
             self.status.config(text=f"Xbox: {payload}")
+            if hasattr(self, "xbox_scan_button"):
+                self.xbox_scan_button.config(state="normal", text="TRY XBOX SCAN AGAIN")
         else:
             self.connection_label.config(text="Bluetooth operation failed", fg="#fca5a5")
             self.status.config(text=payload)
