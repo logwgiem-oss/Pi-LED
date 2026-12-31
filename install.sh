@@ -11,8 +11,15 @@ APPS_DIR="$HOME/.local/share/applications"
 DESKTOP_DIR="$HOME/Desktop"
 
 echo "Installing Pi-LED for the current user…"
-sudo apt update
-sudo apt install -y python3-venv python3-full python3-tk bluez git alsa-utils
+REQUIRED_PACKAGES=(python3-venv python3-full python3-tk bluez git alsa-utils)
+MISSING=()
+for package in "${REQUIRED_PACKAGES[@]}"; do
+  dpkg -s "$package" >/dev/null 2>&1 || MISSING+=("$package")
+done
+if (("${#MISSING[@]}" > 0)); then
+  sudo apt update
+  sudo apt install -y "${MISSING[@]}"
+fi
 
 mkdir -p "$INSTALL_DIR" "$ICON_DIR" "$APPS_DIR"
 if [[ "$SOURCE_DIR" != "$INSTALL_DIR" ]]; then
