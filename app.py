@@ -459,15 +459,8 @@ class MohuanApp:
         self.power = not self.power
         self.power_btn.config(text="TURN OFF" if self.power else "TURN ON",
                               bg="#dc4444" if self.power else "#16a34a")
-        if self.power:
-            self._send_led_packet(make_power_packet(True), "power on")
-            self.root.after(250, lambda: self._send_led_packet(
-                make_colour_packet(
-                    tuple(int(self.colour[i:i+2], 16) for i in (1, 3, 5)),
-                    int(self.brightness.get() * 255 / 100)
-                ), "restore colour"))
-        else:
-            self._send_led_packet(make_power_packet(False), "power off")
+        self._send_led_packet(make_power_packet(self.power),
+                              "power on" if self.power else "power off")
 
     def on_brightness(self, value):
         percent = int(float(value))
