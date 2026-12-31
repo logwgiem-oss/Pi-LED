@@ -238,6 +238,9 @@ class MohuanApp:
         tk.Button(action_bar, text="ALARM", command=self.fade_red_action,
                   bg="#991b1b", fg="white", relief="flat",
                   font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
+        tk.Button(action_bar, text="RED FADE", command=self.run_red_fade,
+                  bg="#7f1d1d", fg="white", relief="flat",
+                  font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
         tk.Button(action_bar, text="RAINBOW", command=lambda:self.run_effect(0x0b, "Rainbow fade"),
                   bg="#7c3aed", fg="white", relief="flat",
                   font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
@@ -308,6 +311,15 @@ class MohuanApp:
             self.status.config(text="Alarm needs a selected BJ_LED")
             return
         self.play_alarm()
+
+    def run_red_fade(self):
+        """Run the controller's original built-in red-fade effect."""
+        if not self.device_address:
+            self.status.config(text="Red fade needs a selected BJ_LED")
+            return
+        self.stop_all(update_status=False)
+        from mohuan import make_effect_packet
+        self._send_led_packet(make_effect_packet(0x01, speed=0x03), "red fade effect")
 
     def run_effect(self, effect_id, label):
         if not self.device_address:
