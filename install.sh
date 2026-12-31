@@ -48,6 +48,7 @@ if [[ -d "\$SOURCE_DIR/.git" ]]; then
   git -C "\$SOURCE_DIR" pull --ff-only --quiet || true
   cp "\$SOURCE_DIR/app.py" "\$INSTALL_DIR/app.py"
   cp "\$SOURCE_DIR/mohuan.py" "\$INSTALL_DIR/mohuan.py"
+  cp "\$SOURCE_DIR/remote.py" "\$INSTALL_DIR/remote.py"
 fi
 exec "\$VENV/bin/python" "\$INSTALL_DIR/app.py"
 EOF
