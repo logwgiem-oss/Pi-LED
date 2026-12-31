@@ -26,6 +26,7 @@ if [[ "$SOURCE_DIR" != "$INSTALL_DIR" ]]; then
   cp "$SOURCE_DIR/app.py" "$INSTALL_DIR/app.py"
   cp "$SOURCE_DIR/mohuan.py" "$INSTALL_DIR/mohuan.py"
   cp "$SOURCE_DIR/remote.py" "$INSTALL_DIR/remote.py"
+  cp "$SOURCE_DIR/xbox_control.py" "$INSTALL_DIR/xbox_control.py"
   cp "$SOURCE_DIR/requirements.txt" "$INSTALL_DIR/requirements.txt"
   mkdir -p "$INSTALL_DIR/assets"
   cp "$SOURCE_DIR/assets/pi-led.svg" "$INSTALL_DIR/assets/pi-led.svg"
