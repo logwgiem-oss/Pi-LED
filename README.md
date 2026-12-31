@@ -1,35 +1,36 @@
-# Pi-LED — Mohuan Control
+# Pi-LED — Mohuan / BJ_LED controller
 
-A Python touchscreen dashboard for a Raspberry Pi 3 and a 3.5-inch GPIO display, intended to control a MohuanLED / BJ_LED Bluetooth LED strip.
+A Raspberry Pi desktop and touchscreen app for a MohuanLED / BJ_LED Bluetooth LED strip.
 
-## Current status
+## Features
 
-- [x] Initial touchscreen interface
-- [ ] Identify the 3.5-inch display driver and confirm screen orientation
-- [ ] Identify the BJ_LED BLE service, characteristic, and command format
-- [ ] Implement and test Bluetooth controls
-- [ ] Add a local HTTP API for iPhone access and Siri Shortcuts
-- [ ] Add authentication and safe local-network configuration
+- Touchscreen-friendly control dashboard
+- Bluetooth scan button that searches for the exact device name `BJ_LED`
+- Desktop application-menu entry and optional desktop shortcut
+- Custom SVG app icon
+- Installer creates a Python virtual environment and installs dependencies
 
-**Important:** The current interface is a UI prototype. Its buttons change the on-screen selection only; they do not yet send Bluetooth commands to the LED strip. The BLE protocol must be confirmed before hardware control is implemented.
+**Hardware-control status:** The power, colour, brightness and effect controls are currently UI placeholders. The Bluetooth scan can discover the device, but the GATT services, writable characteristic and command format still need to be identified before the app can control the strip.
 
-## Run on Raspberry Pi OS
+## Install on Raspberry Pi OS Desktop
 
-Tkinter is usually included with Raspberry Pi OS. If it is missing:
-
-```bash
-sudo apt update
-sudo apt install python3-tk
-```
-
-Clone the repository and run:
+From a terminal, in the cloned repository folder:
 
 ```bash
 git clone https://github.com/logwgiem-oss/Pi-LED.git
 cd Pi-LED
-python3 app.py
+bash install.sh
 ```
 
-## Notes
+After installation, launch **Pi-LED** from the Applications menu or the desktop shortcut (if the Desktop folder exists).
 
-The interface starts at 480x320, a common resolution for 3.5-inch GPIO displays. Display drivers, rotation, and touch calibration depend on the exact screen model.
+The installer uses a per-app Python virtual environment rather than modifying system Python. Raspberry Pi OS documents virtual environments as the supported approach for pip-installed packages on Bookworm and later.
+
+## Development
+
+- `app.py` — Tkinter interface and BLE discovery
+- `requirements.txt` — Python package dependencies
+- `install.sh` — Raspberry Pi OS installer
+- `assets/pi-led.svg` — app icon
+
+The app runs locally on the Raspberry Pi. GitHub hosts the source code; GitHub Pages is not required.
