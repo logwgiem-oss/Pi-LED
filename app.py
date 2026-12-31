@@ -127,7 +127,7 @@ class MohuanApp:
         root.after(150, self._poll_results)
         root.protocol("WM_DELETE_WINDOW", self.close)
         try:
-            self.remote_server = PiLEDHTTPServer(lambda data: self.root.after(0, lambda: self.handle_remote_command(data)))
+            self.remote_server = PiLEDHTTPServer(lambda data: self.results.put(("remote_command", data)))
         except OSError as exc:
             self.remote_server = None
             error_text = str(exc)
@@ -473,7 +473,9 @@ class MohuanApp:
             return
         self.busy = False
         self.scan_button.config(state="normal")
-        if kind == "scan":
+        if kind == "remote_command":
+            self.handle_remote_command(payload)
+        elif kind == "scan":
             self.discovered_devices = payload
             if payload:
                 self.connection_label.config(
