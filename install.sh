@@ -12,7 +12,7 @@ DESKTOP_DIR="$HOME/Desktop"
 
 echo "Installing Pi-LED for the current user…"
 sudo apt update
-sudo apt install -y python3-venv python3-full python3-tk bluez git
+sudo apt install -y python3-venv python3-full python3-tk bluez git alsa-utils
 
 mkdir -p "$INSTALL_DIR" "$ICON_DIR" "$APPS_DIR"
 if [[ "$SOURCE_DIR" != "$INSTALL_DIR" ]]; then
