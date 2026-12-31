@@ -12,6 +12,7 @@ import tkinter as tk
 import wave
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, simpledialog
+from mohuan import send_packet, make_power_packet, make_colour_packet
 
 BG, PANEL = "#101827", "#1e293b"
 TEXT, MUTED, ACCENT = "#f8fafc", "#94a3b8", "#38bdf8"
@@ -406,6 +407,8 @@ class MohuanApp:
             self.connection_label.config(text="GATT inspection complete", fg="#86efac")
             self.inspect_button.config(state="normal")
             self._show_report(payload)
+        elif kind in ("command", "command_error"):
+            self.status.config(text=payload)
         else:
             self.connection_label.config(text="Bluetooth operation failed", fg="#fca5a5")
             self.status.config(text=payload)
@@ -429,19 +432,41 @@ class MohuanApp:
     def report(self, message):
         self.status.config(text=message + " • LED commands pending protocol")
 
+    def _send_led_packet(self, packet, description):
+        if not self.device_address:
+            self.status.config(text="Scan and select your BJ_LED first")
+            return
+        address = self.device_address
+        self.status.config(text=f"Sending {description}…")
+
+        def worker():
+            try:
+                asyncio.run(send_packet(address, packet))
+                self.results.put(("command", f"{description} sent to {self.device_name or 'LED'}"))
+            except Exception as exc:
+                self.results.put(("command_error", f"{description} failed: {exc}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def toggle_power(self):
         self.power = not self.power
         self.power_btn.config(text="TURN OFF" if self.power else "TURN ON",
                               bg="#dc4444" if self.power else "#16a34a")
-        self.report("Power on selected" if self.power else "Power off selected")
+        self._send_led_packet(make_power_packet(self.power),
+                              "power on" if self.power else "power off")
 
     def on_brightness(self, value):
-        self.brightness_value.config(text=f"{int(float(value))}%")
-        self.report(f"Brightness {int(float(value))}% selected")
+        percent = int(float(value))
+        self.brightness_value.config(text=f"{percent}%")
+        rgb = tuple(int(self.colour[i:i+2], 16) for i in (1, 3, 5))
+        self._send_led_packet(make_colour_packet(rgb, int(percent * 255 / 100)),
+                              f"brightness {percent}%")
 
     def choose_colour(self, name, value):
         self.colour = value
-        self.report(f"{name} selected")
+        rgb = tuple(int(value[i:i+2], 16) for i in (1, 3, 5))
+        brightness = int(self.brightness.get() * 255 / 100)
+        self._send_led_packet(make_colour_packet(rgb, brightness), f"{name} colour")
 
     def close(self):
         self.stop_all(update_status=False)
