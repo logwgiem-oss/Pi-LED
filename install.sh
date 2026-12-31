@@ -34,7 +34,7 @@ fi
 
 python3 -m venv "$VENV"
 "$VENV/bin/python" -m pip install --upgrade pip
-"$VENV/bin/python" -m pip install -r "$INSTALL_DIR/requirements.txt"
+"$VENV/bin/python" -m pip install --extra-index-url https://pypi.org/simple -r "$INSTALL_DIR/requirements.txt"
 
 cp "$INSTALL_DIR/assets/pi-led.svg" "$ICON_DIR/pi-led.svg"
 
@@ -55,7 +55,7 @@ if [[ -d "\$SOURCE_DIR/.git" ]]; then
 fi
 # Install updated dependencies only when the Xbox SmartGlass module is missing.
 if ! "\$VENV/bin/python" -c "from xbox.sg.console import Console" >/dev/null 2>&1; then
-  "\$VENV/bin/python" -m pip install -r "\$INSTALL_DIR/requirements.txt"
+  "\$VENV/bin/python" -m pip install --extra-index-url https://pypi.org/simple -r "\$INSTALL_DIR/requirements.txt"
 fi
 exec "\$VENV/bin/python" "\$INSTALL_DIR/app.py"
 EOF
