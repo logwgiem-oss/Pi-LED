@@ -16,7 +16,7 @@ from urllib.parse import unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, simpledialog
-from mohuan import send_packet, make_power_packet, make_colour_packet
+from mohuan import send_packet, make_power_packet, make_colour_packet, PersistentBLEConnection
 
 BG, PANEL = "#101827", "#1e293b"
 TEXT, MUTED, ACCENT = "#f8fafc", "#94a3b8", "#38bdf8"
@@ -132,6 +132,7 @@ class MohuanApp:
         self.sequence_index = 0
         self.sequence_running = False
         self.audio_process = None
+        self.ble_connection = PersistentBLEConnection(\n            lambda state: self.results.put(("ble_status", state))\n        )
         self._build()
         root.after(150, self._poll_results)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -456,9 +457,10 @@ class MohuanApp:
                 self.status.config(text="Tap a device in the list first")
                 return
             self.device_name, self.device_address = self.discovered_devices[selection[0]]
-            self.connection_label.config(text=f"Selected: {self.device_name}", fg="#86efac")
+            self.connection_label.config(text=f"Connecting to: {self.device_name}…", fg=ACCENT)
+            self.ble_connection.select(self.device_address)
             self.inspect_button.config(state="normal")
-            self.status.config(text=f"{self.device_name} selected • press INSPECT to examine it")
+            self.status.config(text=f"{self.device_name} selected • connecting over Bluetooth")
             win.destroy()
 
         tk.Button(win, text="USE SELECTED DEVICE", command=choose,
@@ -520,6 +522,13 @@ class MohuanApp:
             self.connection_label.config(text="GATT inspection complete", fg="#86efac")
             self.inspect_button.config(state="normal")
             self._show_report(payload)
+        elif kind == "ble_status":
+            if payload == "connected":
+                self.connection_label.config(text=f"Connected: {self.device_name}", fg="#86efac")
+            elif payload == "reconnecting":
+                self.connection_label.config(text="Bluetooth dropped • reconnecting…", fg="#fbbf24")
+            else:
+                self.connection_label.config(text="Bluetooth disconnected • will reconnect on next command", fg="#fbbf24")
         elif kind in ("command", "command_error"):
             self.status.config(text=payload)
         else:
@@ -549,17 +558,15 @@ class MohuanApp:
         if not self.device_address:
             self.status.config(text="Scan and select your BJ_LED first")
             return
-        address = self.device_address
         self.status.config(text=f"Sending {description}…")
 
-        def worker():
-            try:
-                asyncio.run(send_packet(address, packet))
+        def completed(error):
+            if error is None:
                 self.results.put(("command", f"{description} sent to {self.device_name or 'LED'}"))
-            except Exception as exc:
-                self.results.put(("command_error", f"{description} failed: {exc}"))
+            else:
+                self.results.put(("command_error", f"{description} failed: {error}"))
 
-        threading.Thread(target=worker, daemon=True).start()
+        self.ble_connection.send(packet, completed)
 
     def toggle_power(self):
         self.power = not self.power
@@ -585,6 +592,7 @@ class MohuanApp:
         self.stop_all(update_status=False)
         if self.remote_server:
             self.remote_server.close()
+        self.ble_connection.close()
         self.root.destroy()
 
 
