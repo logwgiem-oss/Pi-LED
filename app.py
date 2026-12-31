@@ -625,9 +625,10 @@ class MohuanApp:
             if kind == "xbox_result" and hasattr(self, "xbox_scan_button"):
                 self.xbox_scan_button.config(state="normal", text="FIND XBOX")
         elif kind == "xbox_error":
-            self.status.config(text=f"Xbox: {payload}")
+            self.status.config(text=f"Xbox scan failed: {payload}")
             if hasattr(self, "xbox_scan_button"):
                 self.xbox_scan_button.config(state="normal", text="TRY XBOX SCAN AGAIN")
+            messagebox.showerror("Xbox scan failed", str(payload), parent=self.root)
         else:
             self.connection_label.config(text="Bluetooth operation failed", fg="#fca5a5")
             self.status.config(text=payload)
