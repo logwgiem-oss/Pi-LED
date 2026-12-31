@@ -12,6 +12,7 @@ import tempfile
 import threading
 import tkinter as tk
 import wave
+from urllib.parse import unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, simpledialog
@@ -58,8 +59,16 @@ class PiLEDHTTPServer:
                 self.end_headers()
                 self.wfile.write(body)
             def do_GET(self):
-                if self.path == "/":
+                path = unquote(self.path.split("?", 1)[0])
+                if path == "/":
                     self.reply(200, {"service": "Pi-LED", "ready": True})
+                elif path.startswith("/api/colour/"):
+                    colour = path[len("/api/colour/"):].strip().lower()
+                    if not colour or "/" in colour:
+                        self.reply(400, {"error": "colour name required"})
+                        return
+                    owner.callback({"command": "colour", "name": colour})
+                    self.reply(202, {"accepted": True, "colour": colour})
                 else:
                     self.reply(404, {"error": "not found"})
             def do_POST(self):
