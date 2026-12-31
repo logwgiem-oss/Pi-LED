@@ -398,19 +398,31 @@ class MohuanApp:
                 self.audio_analysis_process = process
                 previous = 0.0
                 while not self.audio_reactive_stop.is_set():
-                    chunk = process.stdout.read(1600)
-                    if len(chunk) < 1600:
+                    # Pipe reads can return fewer bytes than requested; collect a full
+                    # analysis window instead of accidentally exiting on a short read.
+                    chunks = []
+                    remaining = 1600
+                    while remaining and not self.audio_reactive_stop.is_set():
+                        part = process.stdout.read(remaining)
+                        if not part:
+                            break
+                        chunks.append(part)
+                        remaining -= len(part)
+                    if remaining or self.audio_reactive_stop.is_set():
                         break
+                    chunk = b"".join(chunks)
                     samples = struct.unpack("<800h", chunk)
                     rms = math.sqrt(sum(sample * sample for sample in samples) / len(samples))
-                    level = min(1.0, rms / 9000.0)
-                    previous = previous * 0.55 + level * 0.45
-                    brightness = int(10 + previous * 245)
+                    level = min(1.0, rms / 4500.0)
+                    previous = previous * 0.35 + level * 0.65
+                    brightness = int(35 + previous * 220)
                     if not pending.is_set() and self.device_address:
                         pending.set()
                         packet = make_colour_packet((255, 0, 0), brightness)
-                        def completed(_error):
+                        def completed(error):
                             pending.clear()
+                            if error is not None:
+                                self.results.put(("command_error", f"Alarm LED update failed: {error}"))
                         self.ble_connection.send(packet, completed)
             except (OSError, ValueError, struct.error):
                 pass
