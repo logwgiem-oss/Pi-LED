@@ -8,7 +8,6 @@ import math
 import queue
 import shutil
 import subprocess
-import tempfile
 import threading
 import tkinter as tk
 import wave
@@ -21,7 +20,7 @@ from mohuan import send_packet, make_power_packet, make_colour_packet, Persisten
 BG, PANEL = "#101827", "#1e293b"
 TEXT, MUTED, ACCENT = "#f8fafc", "#94a3b8", "#38bdf8"
 TARGET_NAME = "BJ_LED"
-SOUND_FILE = Path(tempfile.gettempdir()) / "pi-led-alarm.wav"
+ALARM_FILE = Path(__file__).resolve().parent / "Alarm.m4a"
 ACTION_LABELS = {
     "flash_red": "Fade red",
     "sound": "Play alarm sound",
@@ -93,25 +92,6 @@ class PiLEDHTTPServer:
     def close(self):
         self.server.shutdown()
         self.server.server_close()
-
-def make_alarm_wav():
-    """Create a short, moderate-volume two-tone alert using the Python standard library."""
-    rate, duration, volume = 22050, 3.2, 0.24
-    with wave.open(str(SOUND_FILE), "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(rate)
-        frames = bytearray()
-        for i in range(int(rate * duration)):
-            t = i / rate
-            pulse = int(t / 0.16) % 6
-            freq = (740, 880, 740, 988, 740, 988)[pulse]
-            fade = min(1.0, t / 0.015, (duration - t) / 0.04)
-            sample = int(32767 * volume * max(0, fade) *
-                         math.sin(2 * math.pi * freq * t))
-            frames.extend(sample.to_bytes(2, "little", signed=True))
-        wav.writeframes(frames)
-
 
 class MohuanApp:
     def __init__(self, root):
@@ -370,18 +350,21 @@ class MohuanApp:
         self._run_next_action()
 
     def play_alarm(self):
-        if not shutil.which("aplay"):
-            self.status.config(text="Sound needs aplay (installer includes alsa-utils)")
+        if not ALARM_FILE.is_file():
+            self.status.config(text="Alarm.m4a not found • add it beside app.py in the Pi-LED repository")
+            return
+        player = shutil.which("ffplay")
+        if not player:
+            self.status.config(text="Alarm playback needs ffmpeg/ffplay • install ffmpeg")
             return
         try:
-            make_alarm_wav()
             self.audio_process = subprocess.Popen(
-                ["aplay", "-q", str(SOUND_FILE)],
+                [player, "-nodisp", "-autoexit", "-loglevel", "quiet", "-loop", "0", str(ALARM_FILE)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
-            self.status.config(text="Playing Pi-LED alert sound")
+            self.status.config(text="Playing Alarm.m4a • press STOP to end")
         except OSError as exc:
-            self.status.config(text=f"Could not play sound: {exc}")
+            self.status.config(text=f"Could not play alarm sound: {exc}")
 
     def stop_all(self, update_status=True):
         self.sequence_running = False
