@@ -394,6 +394,12 @@ class MohuanApp:
             "Method: POST\nHeader: Content-Type = application/json\n\n"
             "Request Body: JSON. Example to turn on:\n"
             '{"command":"power","on":true}\n\n'
+            "Xbox setup (run once while the Xbox is awake):\n"
+            '{"command":"xbox_discover"}\n'
+            "Gaming Time (wake Xbox and turn LEDs on):\n"
+            '{"command":"gaming_time"}\n'
+            "Wake Xbox only:\n"
+            '{"command":"xbox_wake"}\n\n'
             "Other commands:\n"
             '{"command":"power","on":false}\n'
             '{"command":"colour","name":"blue"}\n'
