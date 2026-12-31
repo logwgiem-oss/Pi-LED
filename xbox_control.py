@@ -37,7 +37,7 @@ def _live_id_from_certificate(certificate):
         input=certificate, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
     )
     subject = result.stdout.decode("utf-8", errors="replace").strip()
-    match = re.search(r"(?:^|,)CN=([^,]+)", subject)
+    match = re.search(r"(?:^|[,=])CN=([^,]+)", subject)
     if not match:
         raise ValueError("Xbox certificate did not contain a Live ID")
     return match.group(1)
