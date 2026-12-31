@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pi-LED: Raspberry Pi touchscreen controller and custom action buttons."""
 import asyncio
-import json
+import colorsys
 import math
 import queue
 import shutil
@@ -17,11 +17,9 @@ from mohuan import send_packet, make_power_packet, make_colour_packet
 BG, PANEL = "#101827", "#1e293b"
 TEXT, MUTED, ACCENT = "#f8fafc", "#94a3b8", "#38bdf8"
 TARGET_NAME = "BJ_LED"
-CONFIG_DIR = Path.home() / ".config" / "pi-led"
-BUTTONS_FILE = CONFIG_DIR / "buttons.json"
 SOUND_FILE = Path(tempfile.gettempdir()) / "pi-led-alarm.wav"
 ACTION_LABELS = {
-    "flash_red": "Fade red, then off",
+    "flash_red": "Fade red",
     "sound": "Play alarm sound",
     "wait": "Wait 1 second",
     "stop": "Stop sequence",
@@ -61,34 +59,13 @@ class MohuanApp:
         self.device_address = None
         self.device_name = None
         self.discovered_devices = []
-        self.custom_buttons = []
         self.sequence = []
         self.sequence_index = 0
         self.sequence_running = False
         self.audio_process = None
-        self._load_buttons()
         self._build()
-        self._refresh_custom_buttons()
         root.after(150, self._poll_results)
         root.protocol("WM_DELETE_WINDOW", self.close)
-
-    def _load_buttons(self):
-        try:
-            data = json.loads(BUTTONS_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                self.custom_buttons = [
-                    item for item in data
-                    if isinstance(item, dict) and isinstance(item.get("name"), str)
-                    and isinstance(item.get("actions"), list)
-                ]
-        except (OSError, ValueError):
-            self.custom_buttons = []
-
-    def _save_buttons(self):
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        BUTTONS_FILE.write_text(
-            json.dumps(self.custom_buttons, indent=2), encoding="utf-8"
-        )
 
     def _build(self):
         header = tk.Frame(self.root, bg=BG)
@@ -139,35 +116,39 @@ class MohuanApp:
 
         tk.Label(self.root, text="COLOUR", bg=BG, fg=TEXT,
                  font=("Arial", 8, "bold")).pack(anchor="w", padx=10)
-        colour_row = tk.Frame(self.root, bg=BG)
-        colour_row.pack(fill="x", padx=6, pady=1)
+        # Scrollable preset strip keeps all colours reachable on the small screen.
+        colour_shell = tk.Frame(self.root, bg=BG)
+        colour_shell.pack(fill="x", padx=6, pady=1)
+        colour_canvas = tk.Canvas(colour_shell, bg=BG, height=36, highlightthickness=0)
+        colour_scroll = tk.Scrollbar(colour_shell, orient="horizontal", command=colour_canvas.xview)
+        colour_canvas.configure(xscrollcommand=colour_scroll.set)
+        colour_canvas.pack(fill="x")
+        colour_scroll.pack(fill="x")
+        colour_row = tk.Frame(colour_canvas, bg=BG)
+        colour_canvas.create_window((0, 0), window=colour_row, anchor="nw")
+        colour_row.bind("<Configure>", lambda _e: colour_canvas.configure(scrollregion=colour_canvas.bbox("all")))
         for name, value in [
-            ("Red", "#ef4444"), ("Blue", "#3b82f6"),
-            ("Green", "#22c55e"), ("Purple", "#a855f7"),
-            ("Amber", "#f59e0b"), ("White", "#ffffff"),
-            ("Cyan", "#06b6d4"), ("Pink", "#ec4899"),
-            ("Orange", "#f97316"), ("Yellow", "#eab308"),
-            ("Teal", "#14b8a6"), ("Warm", "#ffcc80")
+            ("Red", "#ef4444"), ("Blue", "#3b82f6"), ("Green", "#22c55e"),
+            ("Purple", "#a855f7"), ("Amber", "#f59e0b"), ("White", "#ffffff"),
+            ("Cyan", "#06b6d4"), ("Pink", "#ec4899"), ("Orange", "#f97316"),
+            ("Yellow", "#eab308"), ("Teal", "#14b8a6"), ("Warm", "#ffcc80")
         ]:
-            tk.Button(
-                colour_row, text=name,
-                command=lambda n=name,c=value:self.choose_colour(n,c),
-                bg=value, fg="#111827" if name in ("Amber","White") else "white",
-                relief="flat", font=("Arial", 7, "bold")
-            ).pack(side="left", expand=True, fill="x", padx=2, ipady=3)
+            tk.Button(colour_row, text=name, width=8,
+                      command=lambda n=name,c=value:self.choose_colour(n,c),
+                      bg=value, fg="#111827" if name in ("Amber","White","Yellow","Warm") else "white",
+                      relief="flat", font=("Arial", 8, "bold")).pack(side="left", padx=2, ipady=4)
 
-        custom_bar = tk.Frame(self.root, bg=BG)
-        custom_bar.pack(fill="x", padx=8, pady=(3, 0))
-        tk.Label(custom_bar, text="MY BUTTONS", bg=BG, fg=TEXT,
-                 font=("Arial", 8, "bold")).pack(side="left")
-        tk.Button(custom_bar, text="FADE RED", command=self.fade_red_action,
-                  bg="#991b1b", fg="white", relief="flat",
-                  font=("Arial", 8, "bold")).pack(side="right", padx=(3, 0))
-        tk.Button(custom_bar, text="EDIT / ADD", command=self.open_button_editor,
+        action_bar = tk.Frame(self.root, bg=BG)
+        action_bar.pack(fill="x", padx=8, pady=(3, 0))
+        tk.Button(action_bar, text="COLOUR WHEEL", command=self.open_colour_wheel,
                   bg="#334155", fg=TEXT, relief="flat",
-                  font=("Arial", 8, "bold")).pack(side="right")
-        self.custom_area = tk.Frame(self.root, bg=BG)
-        self.custom_area.pack(fill="x", padx=6, pady=2)
+                  font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
+        tk.Button(action_bar, text="FADE RED", command=self.fade_red_action,
+                  bg="#991b1b", fg="white", relief="flat",
+                  font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
+        tk.Button(action_bar, text="SOUND ALARM", command=self.play_alarm,
+                  bg="#7c3aed", fg="white", relief="flat",
+                  font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
 
         footer = tk.Frame(self.root, bg=BG)
         footer.pack(side="bottom", fill="x", padx=8, pady=3)
@@ -178,84 +159,40 @@ class MohuanApp:
                   bg="#b91c1c", fg="white", relief="flat",
                   font=("Arial", 9, "bold")).pack(side="right", ipadx=9)
 
-    def _refresh_custom_buttons(self):
-        for child in self.custom_area.winfo_children():
-            child.destroy()
-        for item in self.custom_buttons[:4]:
-            tk.Button(
-                self.custom_area, text=item["name"],
-                command=lambda b=item:self.run_custom_button(b),
-                bg=item.get("color", "#334155"), fg="white",
-                relief="flat", font=("Arial", 8, "bold")
-            ).pack(side="left", expand=True, fill="x", padx=2, ipady=5)
-        if not self.custom_buttons:
-            tk.Label(self.custom_area, text="No saved buttons yet — choose EDIT / ADD",
-                     bg=BG, fg=MUTED, font=("Arial", 7)).pack(anchor="w")
-
-    def open_button_editor(self):
+    def open_colour_wheel(self):
         win = tk.Toplevel(self.root)
-        win.title("Create a custom button")
+        win.title("Choose a colour")
         win.configure(bg=BG)
-        win.geometry("390x300")
-        tk.Label(win, text="BUTTON NAME", bg=BG, fg=TEXT,
-                 font=("Arial", 9, "bold")).pack(anchor="w", padx=10, pady=(9, 2))
-        name_var = tk.StringVar(value="RED ALERT")
-        tk.Entry(win, textvariable=name_var, font=("Arial", 12)).pack(fill="x", padx=10)
-        tk.Label(win, text="ACTIONS — add them in the order they should run",
-                 bg=BG, fg=TEXT, font=("Arial", 8, "bold")).pack(anchor="w", padx=10, pady=(8, 2))
-        action_var = tk.StringVar(value="Play alarm sound")
-        choices = list(ACTION_LABELS.values())
-        menu = tk.OptionMenu(win, action_var, *choices)
-        menu.config(bg=PANEL, fg=TEXT, highlightthickness=0, relief="flat")
-        menu.pack(fill="x", padx=10)
-        action_list = tk.Listbox(win, height=5, bg=PANEL, fg=TEXT,
-                                 selectbackground="#2563eb")
-        action_list.pack(fill="both", expand=True, padx=10, pady=5)
-        actions = []
+        win.geometry("260x285")
+        tk.Label(win, text="TAP THE WHEEL TO PICK A COLOUR",
+                 bg=BG, fg=TEXT, font=("Arial", 9, "bold")).pack(pady=(8, 3))
+        size, radius = 210, 96
+        wheel = tk.Canvas(win, width=size, height=size, bg=BG, highlightthickness=0)
+        wheel.pack()
+        cx = cy = size // 2
+        for degree in range(360):
+            rgb = colorsys.hsv_to_rgb(degree / 360, 1, 1)
+            colour = "#%02x%02x%02x" % tuple(int(channel * 255) for channel in rgb)
+            wheel.create_arc(cx-radius, cy-radius, cx+radius, cy+radius,
+                             start=degree, extent=1.5, style="arc",
+                             outline=colour, width=18)
+        wheel.create_oval(cx-65, cy-65, cx+65, cy+65, fill="#ffffff", outline="#ffffff")
+        preview = tk.Label(win, text="Tap a colour", bg=self.colour, fg="#111827",
+                           font=("Arial", 9, "bold"))
+        preview.pack(fill="x", padx=12, pady=(0, 8))
 
-        def add_action():
-            label = action_var.get()
-            key = next(k for k, v in ACTION_LABELS.items() if v == label)
-            actions.append({"type": key})
-            action_list.insert("end", f"{len(actions)}. {label}")
-
-        def remove_action():
-            selected = action_list.curselection()
-            if selected:
-                index = selected[0]
-                action_list.delete(index)
-                actions.pop(index)
-                action_list.delete(0, "end")
-                for i, action in enumerate(actions, 1):
-                    action_list.insert("end", f"{i}. {ACTION_LABELS[action['type']]}")
-
-        controls = tk.Frame(win, bg=BG)
-        controls.pack(fill="x", padx=10, pady=3)
-        tk.Button(controls, text="ADD ACTION", command=add_action,
-                  bg=ACCENT, fg="#082f49", relief="flat").pack(side="left")
-        tk.Button(controls, text="REMOVE", command=remove_action,
-                  bg="#475569", fg=TEXT, relief="flat").pack(side="left", padx=5)
-
-        def save():
-            name = name_var.get().strip()
-            if not name:
-                messagebox.showinfo("Name needed", "Give your button a name.", parent=win)
+        def pick(event):
+            dx, dy = event.x - cx, event.y - cy
+            distance = math.hypot(dx, dy)
+            if distance > radius or distance < 65:
                 return
-            if not actions:
-                messagebox.showinfo("Add an action", "Add at least one action.", parent=win)
-                return
-            self.custom_buttons.append({
-                "name": name[:22], "color": "#7f1d1d" if "ALERT" in name.upper() else "#334155",
-                "actions": list(actions)
-            })
-            self._save_buttons()
-            self._refresh_custom_buttons()
-            win.destroy()
-            self.status.config(text=f"Saved custom button: {name}")
-
-        tk.Button(win, text="SAVE BUTTON", command=save, bg="#16a34a",
-                  fg="white", relief="flat", font=("Arial", 9, "bold")).pack(
-                      fill="x", padx=10, pady=(3, 8))
+            hue = (math.atan2(-dy, dx) % (2 * math.pi)) / (2 * math.pi)
+            rgb = colorsys.hsv_to_rgb(hue, 1, 1)
+            value = "#%02x%02x%02x" % tuple(int(channel * 255) for channel in rgb)
+            preview.config(bg=value, text=value.upper(),
+                           fg="#111827" if sum(rgb) > 1.5 else "white")
+            self.choose_colour("Custom", value)
+        wheel.bind("<Button-1>", pick)
 
     def fade_red_action(self):
         """Run the built-in red-fade action without creating a custom button."""
@@ -266,20 +203,12 @@ class MohuanApp:
         self.status.config(text="Running red fade")
         self._run_next_action()
 
-    def run_custom_button(self, button):
-        self.stop_all(update_status=False)
-        self.sequence = list(button.get("actions", []))
-        self.sequence_index = 0
-        self.sequence_running = True
-        self.status.config(text=f"Running: {button['name']}")
-        self._run_next_action()
-
     def _run_next_action(self):
         if not self.sequence_running:
             return
         if self.sequence_index >= len(self.sequence):
             self.sequence_running = False
-            self.status.config(text="Custom button finished")
+            self.status.config(text="Fade red finished")
             return
         action = self.sequence[self.sequence_index]
         self.sequence_index += 1
@@ -329,7 +258,7 @@ class MohuanApp:
             self.audio_process.terminate()
         self.audio_process = None
         if update_status:
-            self.status.config(text="Stopped custom actions and audio")
+            self.status.config(text="Stopped effects and audio")
 
     def scan_bluetooth(self):
         if self.busy:
