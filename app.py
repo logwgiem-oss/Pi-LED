@@ -239,8 +239,8 @@ class MohuanApp:
         for name, value in [
             ("Red", "#ef4444"), ("Blue", "#3b82f6"), ("Green", "#22c55e"),
             ("Purple", "#a855f7"), ("Amber", "#f59e0b"), ("White", "#ffffff"),
-            ("Cyan", "#06b6d4"), ("Pink", "#ec4899"), ("Orange", "#f97316"),
-            ("Yellow", "#eab308"), ("Teal", "#14b8a6"), ("Warm", "#ffcc80")
+            ("Cyan", "#06b6d4"), ("Pink", "#ff00a8"), ("Orange", "#f97316"),
+            ("Yellow", "#ff7800"), ("Teal", "#14b8a6"), ("Warm", "#ffcc80")
         ]:
             tk.Button(colour_row, text=name, width=8,
                       command=lambda n=name,c=value:self.choose_colour(n,c),
@@ -415,8 +415,8 @@ class MohuanApp:
             presets = {
                 "red": "#ef4444", "blue": "#3b82f6", "green": "#22c55e",
                 "purple": "#a855f7", "amber": "#f59e0b", "white": "#ffffff",
-                "cyan": "#06b6d4", "pink": "#ec4899", "orange": "#f97316",
-                "yellow": "#eab308", "teal": "#14b8a6", "warm": "#ffcc80"
+                "cyan": "#06b6d4", "pink": "#ff00a8", "orange": "#f97316",
+                "yellow": "#ff7800", "teal": "#14b8a6", "warm": "#ffcc80"
             }
             value = data.get("hex")
             if value is None and isinstance(data.get("name"), str):
