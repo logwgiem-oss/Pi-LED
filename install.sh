@@ -17,6 +17,7 @@ sudo apt install -y python3-venv python3-full python3-tk bluez git alsa-utils
 mkdir -p "$INSTALL_DIR" "$ICON_DIR" "$APPS_DIR"
 if [[ "$SOURCE_DIR" != "$INSTALL_DIR" ]]; then
   cp "$SOURCE_DIR/app.py" "$INSTALL_DIR/app.py"
+  cp "$SOURCE_DIR/mohuan.py" "$INSTALL_DIR/mohuan.py"
   cp "$SOURCE_DIR/requirements.txt" "$INSTALL_DIR/requirements.txt"
   mkdir -p "$INSTALL_DIR/assets"
   cp "$SOURCE_DIR/assets/pi-led.svg" "$INSTALL_DIR/assets/pi-led.svg"
@@ -28,13 +29,29 @@ python3 -m venv "$VENV"
 
 cp "$INSTALL_DIR/assets/pi-led.svg" "$ICON_DIR/pi-led.svg"
 
+cat > "$INSTALL_DIR/launch.sh" <<EOF
+#!/usr/bin/env bash
+set -e
+SOURCE_DIR="$SOURCE_DIR"
+INSTALL_DIR="$INSTALL_DIR"
+VENV="$VENV"
+# Refresh the app from its local Git checkout when internet is available.
+if [[ -d "\$SOURCE_DIR/.git" ]]; then
+  git -C "\$SOURCE_DIR" pull --ff-only --quiet || true
+  cp "\$SOURCE_DIR/app.py" "\$INSTALL_DIR/app.py"
+  cp "\$SOURCE_DIR/mohuan.py" "\$INSTALL_DIR/mohuan.py"
+fi
+exec "\$VENV/bin/python" "\$INSTALL_DIR/app.py"
+EOF
+chmod 755 "$INSTALL_DIR/launch.sh"
+
 cat > "$APPS_DIR/pi-led.desktop" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
 Name=Pi-LED
 Comment=Control your BJ_LED Bluetooth lights
-Exec=$VENV/bin/python $INSTALL_DIR/app.py
+Exec=$INSTALL_DIR/launch.sh
 Path=$INSTALL_DIR
 Icon=$ICON_DIR/pi-led.svg
 Terminal=false
