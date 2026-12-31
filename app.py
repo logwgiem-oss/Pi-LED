@@ -288,8 +288,7 @@ class MohuanApp:
     def _finish_red_fade(self):
         if not self.sequence_running:
             return
-        self._send_led_packet(make_power_packet(False), "turn LEDs off after red fade")
-        self.root.after(300, self._run_next_action)
+        self._run_next_action()
 
     def play_alarm(self):
         if not shutil.which("aplay"):
