@@ -68,7 +68,9 @@ class MohuanApp:
         self._build()
         root.after(150, self._poll_results)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        self.remote_server = PiLEDHTTPServer(\n            lambda data: self.root.after(0, lambda: self.handle_remote_command(data))\n        )
+        self.remote_server = PiLEDHTTPServer(
+            lambda data: self.root.after(0, lambda: self.handle_remote_command(data))
+        )
 
     def _build(self):
         header = tk.Frame(self.root, bg=BG)
@@ -161,7 +163,10 @@ class MohuanApp:
         self.status = tk.Label(footer, text="Ready • scan for BJ_LED",
                                bg=BG, fg=MUTED, font=("Arial", 7), anchor="w")
         self.status.pack(side="left", expand=True, fill="x")
-        tk.Button(footer, text="SIRI", command=self.show_siri_help,\n                  bg="#334155", fg=TEXT, relief="flat",\n                  font=("Arial", 9, "bold")).pack(side="right", padx=4, ipadx=5)\n        tk.Button(footer, text="STOP", command=self.stop_all,\n                  bg="#b91c1c", fg="white", relief="flat",
+        tk.Button(footer, text="SIRI", command=self.show_siri_help,
+                  bg="#334155", fg=TEXT, relief="flat",
+                  font=("Arial", 9, "bold")).pack(side="right", padx=4, ipadx=5)
+        tk.Button(footer, text="STOP", command=self.stop_all,\n                  bg="#b91c1c", fg="white", relief="flat",
                   font=("Arial", 9, "bold")).pack(side="right", ipadx=9)
 
     def open_colour_wheel(self):
