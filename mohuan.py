@@ -37,3 +37,10 @@ async def send_packet(address: str, packet: bytearray) -> None:
                     "Expected UUID 0000ee01-0000-1000-8000-00805f9b34fb."
                 )
         await client.write_gatt_char(characteristic, packet, response=False)
+
+
+def make_effect_packet(effect: int, speed: int = 3) -> bytearray:
+    """Build a BJ_LED effect command; effect 0x01 is the red-fade mode."""
+    effect = max(0, min(0x15, int(effect)))
+    speed = max(0, min(10, int(speed)))
+    return bytearray([0x69, 0x96, 0x03, 0x03, effect, speed])
