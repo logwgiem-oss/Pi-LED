@@ -141,9 +141,14 @@ class MohuanApp:
                  font=("Arial", 8, "bold")).pack(anchor="w", padx=10)
         colour_row = tk.Frame(self.root, bg=BG)
         colour_row.pack(fill="x", padx=6, pady=1)
-        for name, value in [("Red","#ef4444"),("Blue","#3b82f6"),
-                            ("Green","#22c55e"),("Purple","#a855f7"),
-                            ("Amber","#f59e0b"),("White","#ffffff")]:
+        for name, value in [
+            ("Red", "#ef4444"), ("Blue", "#3b82f6"),
+            ("Green", "#22c55e"), ("Purple", "#a855f7"),
+            ("Amber", "#f59e0b"), ("White", "#ffffff"),
+            ("Cyan", "#06b6d4"), ("Pink", "#ec4899"),
+            ("Orange", "#f97316"), ("Yellow", "#eab308"),
+            ("Teal", "#14b8a6"), ("Warm", "#ffcc80")
+        ]:
             tk.Button(
                 colour_row, text=name,
                 command=lambda n=name,c=value:self.choose_colour(n,c),
@@ -155,6 +160,9 @@ class MohuanApp:
         custom_bar.pack(fill="x", padx=8, pady=(3, 0))
         tk.Label(custom_bar, text="MY BUTTONS", bg=BG, fg=TEXT,
                  font=("Arial", 8, "bold")).pack(side="left")
+        tk.Button(custom_bar, text="FADE RED", command=self.fade_red_action,
+                  bg="#991b1b", fg="white", relief="flat",
+                  font=("Arial", 8, "bold")).pack(side="right", padx=(3, 0))
         tk.Button(custom_bar, text="EDIT / ADD", command=self.open_button_editor,
                   bg="#334155", fg=TEXT, relief="flat",
                   font=("Arial", 8, "bold")).pack(side="right")
@@ -248,6 +256,15 @@ class MohuanApp:
         tk.Button(win, text="SAVE BUTTON", command=save, bg="#16a34a",
                   fg="white", relief="flat", font=("Arial", 9, "bold")).pack(
                       fill="x", padx=10, pady=(3, 8))
+
+    def fade_red_action(self):
+        """Run the built-in red-fade action without creating a custom button."""
+        self.stop_all(update_status=False)
+        self.sequence = [{"type": "flash_red"}]
+        self.sequence_index = 0
+        self.sequence_running = True
+        self.status.config(text="Running red fade")
+        self._run_next_action()
 
     def run_custom_button(self, button):
         self.stop_all(update_status=False)
