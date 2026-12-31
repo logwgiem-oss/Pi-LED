@@ -261,6 +261,9 @@ class MohuanApp:
         tk.Button(action_bar, text="COLOUR JUMP", command=lambda:self.run_effect(0x14, "Colour jump"),
                   bg="#0f766e", fg="white", relief="flat",
                   font=("Arial", 8, "bold")).pack(side="left", expand=True, fill="x", padx=2)
+        tk.Button(action_bar, text="XBOX SCAN", command=self.start_xbox_discovery,
+                  bg="#2563eb", fg="white", relief="flat",
+                  font=("Arial", 7, "bold")).pack(side="left", expand=True, fill="x", padx=2)
 
         footer = tk.Frame(self.root, bg=BG)
         footer.pack(side="bottom", fill="x", padx=8, pady=3)
@@ -383,6 +386,15 @@ class MohuanApp:
         self.audio_process = None
         if update_status:
             self.status.config(text="Stopped effects and audio")
+
+    def start_xbox_discovery(self):
+        """Start SmartGlass discovery from the touchscreen."""
+        self.status.config(text="Xbox: searching for console…")
+        threading.Thread(
+            target=self._xbox_worker,
+            args=("xbox_discover",),
+            daemon=True
+        ).start()
 
     def show_siri_help(self):
         if not self.remote_server:
