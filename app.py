@@ -448,6 +448,22 @@ class MohuanApp:
                 action()
         elif command == "stop":
             self.stop_all()
+        elif command in ("xbox_discover", "xbox_wake", "gaming_time"):
+            threading.Thread(target=self._xbox_worker, args=(command,), daemon=True).start()
+
+    def _xbox_worker(self, command):
+        try:
+            from xbox_control import discover_and_save, wake_saved
+            if command == "xbox_discover":
+                record = discover_and_save()
+                self.results.put(("xbox_result", f"Saved Xbox: {record['name']} • {record['address']}"))
+                return
+            record = wake_saved()
+            self.results.put(("xbox_result", f"Wake signal sent to {record['name']}"))
+            if command == "gaming_time":
+                self.results.put(("remote_command", {"command": "power", "on": True}))
+        except Exception as exc:
+            self.results.put(("xbox_error", str(exc)))
 
     def scan_bluetooth(self):
         if self.busy:
@@ -563,8 +579,10 @@ class MohuanApp:
                 self.connection_label.config(text="Bluetooth dropped • reconnecting…", fg="#fbbf24")
             else:
                 self.connection_label.config(text="Bluetooth disconnected • will reconnect on next command", fg="#fbbf24")
-        elif kind in ("command", "command_error"):
+        elif kind in ("command", "command_error", "xbox_result"):
             self.status.config(text=payload)
+        elif kind == "xbox_error":
+            self.status.config(text=f"Xbox: {payload}")
         else:
             self.connection_label.config(text="Bluetooth operation failed", fg="#fca5a5")
             self.status.config(text=payload)
