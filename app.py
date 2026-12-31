@@ -13,12 +13,103 @@ import wave
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, simpledialog
 from mohuan import send_packet, make_power_packet, make_colour_packet
-from remote import PiLEDHTTPServer, PORT
 
 BG, PANEL = "#101827", "#1e293b"
 TEXT, MUTED, ACCENT = "#f8fafc", "#94a3b8", "#38bdf8"
 TARGET_NAME = "BJ_LED"
 SOUND_FILE = Path(tempfile.gettempdir()) / "pi-led-alarm.wav"
+import json
+import secrets
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+CONFIG_DIR = Path.home() / ".config" / "pi-led"
+TOKEN_FILE = CONFIG_DIR / "remote-token"
+PORT = 8765
+
+
+def load_or_create_token():
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        token = TOKEN_FILE.read_text(encoding="utf-8").strip()
+        if len(token) >= 32:
+            return token
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(32)
+    TOKEN_FILE.write_text(token + "\n", encoding="utf-8")
+    TOKEN_FILE.chmod(0o600)
+    return token
+
+
+def lan_ip():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 80))
+        return sock.getsockname()[0]
+    except OSError:
+        return "RASPBERRY_PI_IP"
+    finally:
+        sock.close()
+
+
+class PiLEDHTTPServer:
+    def __init__(self, callback):
+        self.callback = callback
+        self.token = load_or_create_token()
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                return
+
+            def send_json(self, status, payload):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if self.path != "/":
+                    self.send_json(404, {"error": "not found"})
+                    return
+                self.send_json(200, {"service": "Pi-LED", "ready": True})
+
+            def do_POST(self):
+                if self.path != "/api/command":
+                    self.send_json(404, {"error": "not found"})
+                    return
+                supplied = self.headers.get("Authorization", "")
+                if not secrets.compare_digest(supplied, "Bearer " + owner.token):
+                    self.send_json(401, {"error": "unauthorized"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length < 2 or length > 2048:
+                        raise ValueError("invalid request size")
+                    data = json.loads(self.rfile.read(length).decode("utf-8"))
+                    if not isinstance(data, dict):
+                        raise ValueError("JSON object required")
+                    owner.callback(data)
+                    self.send_json(202, {"accepted": True})
+                except (ValueError, UnicodeError, json.JSONDecodeError) as exc:
+                    self.send_json(400, {"error": str(exc)})
+
+        self.server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.address = lan_ip()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
 ACTION_LABELS = {
     "flash_red": "Fade red",
     "sound": "Play alarm sound",
@@ -68,9 +159,16 @@ class MohuanApp:
         self._build()
         root.after(150, self._poll_results)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        self.remote_server = PiLEDHTTPServer(
-            lambda data: self.root.after(0, lambda: self.handle_remote_command(data))
-        )
+        try:
+            self.remote_server = PiLEDHTTPServer(
+                lambda data: self.root.after(0, lambda: self.handle_remote_command(data))
+            )
+        except OSError as exc:
+            self.remote_server = None
+            self.root.after(500, lambda: messagebox.showwarning(
+                "Siri control unavailable",
+                f"Could not start the local Siri server: {exc}"
+            ))
 
     def _build(self):
         header = tk.Frame(self.root, bg=BG)
@@ -445,6 +543,9 @@ class MohuanApp:
 
 
     def show_siri_help(self):
+        if self.remote_server is None:
+            messagebox.showwarning("Siri unavailable", "The local Siri server did not start. Close any other Pi-LED window and reopen the app.")
+            return
         messagebox.showinfo(
             "Siri Shortcuts — Pi-LED",
             "Pi-LED local control is running.\n\n"
@@ -505,7 +606,8 @@ class MohuanApp:
 
     def close(self):
         self.stop_all(update_status=False)
-        self.remote_server.close()
+        if self.remote_server is not None:
+            self.remote_server.close()
         self.root.destroy()
 
 
