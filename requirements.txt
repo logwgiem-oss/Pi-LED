@@ -1,5 +1,2 @@
 # Python Bluetooth Low Energy library
 bleak>=0.21
-
-# Xbox One local SmartGlass discovery and wake support
-xbox-smartglass-core>=1.3.0
