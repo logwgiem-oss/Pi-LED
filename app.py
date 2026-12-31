@@ -58,6 +58,8 @@ class MohuanApp:
         self.results = queue.Queue()
         self.busy = False
         self.device_address = None
+        self.device_name = None
+        self.discovered_devices = []
         self.custom_buttons = []
         self.sequence = []
         self.sequence_index = 0
@@ -98,7 +100,7 @@ class MohuanApp:
         connection = tk.Frame(self.root, bg=PANEL)
         connection.pack(fill="x", padx=8, pady=3)
         self.connection_label = tk.Label(
-            connection, text="Not connected • BJ_LED", bg=PANEL, fg=MUTED,
+            connection, text="No LED selected • press SCAN", bg=PANEL, fg=MUTED,
             font=("Arial", 9, "bold"), anchor="w"
         )
         self.connection_label.pack(side="left", padx=6, pady=4, expand=True, fill="x")
@@ -307,18 +309,49 @@ class MohuanApp:
         self.busy = True
         self.scan_button.config(state="disabled")
         self.inspect_button.config(state="disabled")
-        self.connection_label.config(text="Scanning for BJ_LED…", fg=ACCENT)
+        self.connection_label.config(text="Scanning for nearby LEDs…", fg=ACCENT)
         threading.Thread(target=self._scan_worker, daemon=True).start()
 
     def _scan_worker(self):
         try:
             from bleak import BleakScanner
             devices = asyncio.run(BleakScanner.discover(timeout=8.0))
-            matches = [(d.name or TARGET_NAME, d.address) for d in devices
-                       if (d.name or "").casefold() == TARGET_NAME.casefold()]
-            self.results.put(("scan", matches))
+            # Let the user choose from all nearby BLE devices.
+            found = {}
+            for device in devices:
+                if device.address:
+                    found[device.address] = (device.name or "Unknown device", device.address)
+            self.results.put(("scan", list(found.values()))
         except Exception as exc:
             self.results.put(("error", f"Bluetooth scan failed: {exc}"))
+
+    def _show_device_picker(self):
+        win = tk.Toplevel(self.root)
+        win.title("Choose an LED")
+        win.configure(bg=BG)
+        win.geometry("440x300")
+        tk.Label(win, text="SELECT YOUR LED DEVICE", bg=BG, fg=TEXT,
+                 font=("Arial", 11, "bold")).pack(anchor="w", padx=10, pady=8)
+        listing = tk.Listbox(win, bg=PANEL, fg=TEXT, selectbackground="#2563eb",
+                             font=("Arial", 10), height=10)
+        listing.pack(fill="both", expand=True, padx=10, pady=5)
+        for name, address in self.discovered_devices:
+            listing.insert("end", f"{name}   •   {address}")
+
+        def choose():
+            selection = listing.curselection()
+            if not selection:
+                self.status.config(text="Tap a device in the list first")
+                return
+            self.device_name, self.device_address = self.discovered_devices[selection[0]]
+            self.connection_label.config(text=f"Selected: {self.device_name}", fg="#86efac")
+            self.inspect_button.config(state="normal")
+            self.status.config(text=f"{self.device_name} selected • press INSPECT to examine it")
+            win.destroy()
+
+        tk.Button(win, text="USE SELECTED DEVICE", command=choose,
+                  bg=ACCENT, fg="#082f49", relief="flat",
+                  font=("Arial", 9, "bold")).pack(fill="x", padx=10, pady=8)
 
     def inspect_bluetooth(self):
         if not self.device_address or self.busy:
@@ -326,13 +359,14 @@ class MohuanApp:
         self.busy = True
         self.scan_button.config(state="disabled")
         self.inspect_button.config(state="disabled")
-        self.connection_label.config(text="Connecting to BJ_LED…", fg=ACCENT)
+        self.connection_label.config(text=f"Connecting to {self.device_name or 'device'}…", fg=ACCENT)
         threading.Thread(target=self._inspect_worker, daemon=True).start()
 
     def _inspect_worker(self):
         async def inspect():
             from bleak import BleakClient
-            lines = [f"Device: {TARGET_NAME}", f"Address: {self.device_address}", ""]
+            lines = [f"Device: {self.device_name or 'Selected device'}",
+                     f"Address: {self.device_address}", ""]
             async with BleakClient(self.device_address, timeout=15.0) as client:
                 lines.append(f"Connected: {client.is_connected}")
                 lines.append("GATT services and characteristics:")
@@ -357,14 +391,17 @@ class MohuanApp:
         self.busy = False
         self.scan_button.config(state="normal")
         if kind == "scan":
+            self.discovered_devices = payload
             if payload:
-                self.device_address = payload[0][1]
-                self.connection_label.config(text="BJ_LED found", fg="#86efac")
-                self.inspect_button.config(state="normal")
-                self.status.config(text="BJ_LED found • press INSPECT to read its services")
+                self.connection_label.config(
+                    text=f"{len(payload)} Bluetooth device(s) found • choose one",
+                    fg="#86efac"
+                )
+                self.status.config(text="Choose your LED from the device list")
+                self._show_device_picker()
             else:
-                self.connection_label.config(text="BJ_LED not found", fg="#fbbf24")
-                self.status.config(text="Switch on the strip and scan again")
+                self.connection_label.config(text="No Bluetooth devices found", fg="#fbbf24")
+                self.status.config(text="Switch on the LED and scan again")
         elif kind == "inspect":
             self.connection_label.config(text="GATT inspection complete", fg="#86efac")
             self.inspect_button.config(state="normal")
