@@ -2,6 +2,9 @@
 """Pi-LED: Raspberry Pi touchscreen controller and custom action buttons."""
 import asyncio
 import colorsys
+import json
+import secrets
+import socket
 import math
 import queue
 import shutil
@@ -10,6 +13,7 @@ import tempfile
 import threading
 import tkinter as tk
 import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, simpledialog
 from mohuan import send_packet, make_power_packet, make_colour_packet
@@ -25,6 +29,82 @@ ACTION_LABELS = {
     "stop": "Stop sequence",
 }
 
+
+# Local, token-protected HTTP bridge for Siri Shortcuts.
+REMOTE_PORT = 8765
+REMOTE_CONFIG = Path.home() / ".config" / "pi-led"
+REMOTE_TOKEN = REMOTE_CONFIG / "remote-token"
+
+def _remote_token():
+    REMOTE_CONFIG.mkdir(parents=True, exist_ok=True)
+    try:
+        token = REMOTE_TOKEN.read_text(encoding="utf-8").strip()
+        if len(token) >= 32:
+            return token
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(32)
+    REMOTE_TOKEN.write_text(token + chr(10), encoding="utf-8")
+    REMOTE_TOKEN.chmod(0o600)
+    return token
+
+def _lan_ip():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 80))
+        return sock.getsockname()[0]
+    except OSError:
+        return "RASPBERRY_PI_IP"
+    finally:
+        sock.close()
+
+class PiLEDHTTPServer:
+    def __init__(self, callback):
+        self.callback = callback
+        self.token = _remote_token()
+        owner = self
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                return
+            def reply(self, status, data):
+                body = json.dumps(data).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            def do_GET(self):
+                if self.path == "/":
+                    self.reply(200, {"service": "Pi-LED", "ready": True})
+                else:
+                    self.reply(404, {"error": "not found"})
+            def do_POST(self):
+                if self.path != "/api/command":
+                    self.reply(404, {"error": "not found"})
+                    return
+                auth = self.headers.get("Authorization", "")
+                if not secrets.compare_digest(auth, "Bearer " + owner.token):
+                    self.reply(401, {"error": "unauthorized"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length < 2 or length > 2048:
+                        raise ValueError("invalid request size")
+                    data = json.loads(self.rfile.read(length).decode("utf-8"))
+                    if not isinstance(data, dict):
+                        raise ValueError("JSON object required")
+                    owner.callback(data)
+                    self.reply(202, {"accepted": True})
+                except (ValueError, UnicodeError, json.JSONDecodeError) as error:
+                    self.reply(400, {"error": str(error)})
+        self.server = ThreadingHTTPServer(("0.0.0.0", REMOTE_PORT), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.address = _lan_ip()
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
 
 def make_alarm_wav():
     """Create a short, moderate-volume two-tone alert using the Python standard library."""
@@ -67,6 +147,12 @@ class MohuanApp:
         self._build()
         root.after(150, self._poll_results)
         root.protocol("WM_DELETE_WINDOW", self.close)
+        try:
+            self.remote_server = PiLEDHTTPServer(lambda data: self.root.after(0, lambda: self.handle_remote_command(data)))
+        except OSError as exc:
+            self.remote_server = None
+            error_text = str(exc)
+            self.root.after(500, lambda error=error_text: messagebox.showwarning("Siri control unavailable", f"Could not start local Siri control: {error}"))
 
     def _build(self):
         header = tk.Frame(self.root, bg=BG)
@@ -162,6 +248,9 @@ class MohuanApp:
         tk.Button(footer, text="STOP", command=self.stop_all,
                   bg="#b91c1c", fg="white", relief="flat",
                   font=("Arial", 9, "bold")).pack(side="right", ipadx=9)
+        tk.Button(footer, text="SIRI", command=self.show_siri_help,
+                  bg="#334155", fg=TEXT, relief="flat",
+                  font=("Arial", 9, "bold")).pack(side="right", padx=4, ipadx=7)
 
     def open_colour_wheel(self):
         win = tk.Toplevel(self.root)
@@ -272,6 +361,52 @@ class MohuanApp:
         self.audio_process = None
         if update_status:
             self.status.config(text="Stopped effects and audio")
+
+    def show_siri_help(self):
+        if not self.remote_server:
+            messagebox.showwarning("Siri unavailable", "The local Siri server did not start.")
+            return
+        messagebox.showinfo("Siri Shortcuts setup",
+            "Create an iPhone Shortcut using Get Contents of URL.\n\n"
+            f"URL: http://{self.remote_server.address}:{REMOTE_PORT}/api/command\n"
+            "Method: POST\nHeaders: Content-Type = application/json\n"
+            f"Authorization = Bearer {self.remote_server.token}\n\n"
+            "Request Body: JSON. Example to turn on:\n"
+            '{"command":"power","on":true}\n\n'
+            "Other commands:\n"
+            '{"command":"power","on":false}\n'
+            '{"command":"colour","hex":"#ff0000"}\n'
+            '{"command":"brightness","value":50}\n'
+            '{"command":"effect","name":"rainbow"}\n'
+            '{"command":"effect","name":"colour_jump"}\n'
+            '{"command":"effect","name":"red_fade"}\n'
+            '{"command":"stop"}\n\n'
+            "Use only on your trusted home Wi-Fi; never expose this port to the internet.")
+
+    def handle_remote_command(self, data):
+        command = data.get("command")
+        if command == "power":
+            value = data.get("on")
+            if not isinstance(value, bool): return
+            self.power = value
+            self.power_btn.config(text="TURN OFF" if value else "TURN ON", bg="#dc4444" if value else "#16a34a")
+            self._send_led_packet(make_power_packet(value), "power on" if value else "power off")
+        elif command == "colour":
+            value = data.get("hex", "")
+            if not isinstance(value, str) or len(value) != 7 or not value.startswith("#"): return
+            try: int(value[1:], 16)
+            except ValueError: return
+            self.choose_colour("Siri", value)
+        elif command == "brightness":
+            try: value = max(0, min(100, int(data.get("value"))))
+            except (TypeError, ValueError): return
+            self.brightness.set(value)
+        elif command == "effect":
+            effects = {"rainbow": (0x0b, "Rainbow fade"), "colour_jump": (0x14, "Colour jump"), "red_fade": (0x01, "Red fade")}
+            selected = effects.get(data.get("name"))
+            if selected: self.run_effect(*selected)
+        elif command == "stop":
+            self.stop_all()
 
     def scan_bluetooth(self):
         if self.busy:
@@ -439,6 +574,8 @@ class MohuanApp:
 
     def close(self):
         self.stop_all(update_status=False)
+        if self.remote_server:
+            self.remote_server.close()
         self.root.destroy()
 
 
