@@ -460,6 +460,12 @@ class MohuanApp:
         elif command == "stop":
             self.stop_all()
         elif command in ("xbox_discover", "xbox_wake", "gaming_time"):
+            labels = {
+                "xbox_discover": "Xbox: searching for console…",
+                "xbox_wake": "Xbox: sending wake request…",
+                "gaming_time": "Gaming Time: waking Xbox…"
+            }
+            self.status.config(text=labels[command])
             threading.Thread(target=self._xbox_worker, args=(command,), daemon=True).start()
 
     def _xbox_worker(self, command):
