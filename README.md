@@ -1,20 +1,16 @@
 # Pi-LED — Mohuan / BJ_LED controller
 
-A Raspberry Pi desktop and touchscreen app for a MohuanLED / BJ_LED Bluetooth LED strip.
+A Raspberry Pi touchscreen app for controlling a MohuanLED / BJ_LED Bluetooth LED strip.
 
 ## Features
 
-- Touchscreen-friendly control dashboard
-- Bluetooth scan button that searches for the exact device name `BJ_LED`
-- Desktop application-menu entry and optional desktop shortcut
-- Custom SVG app icon
-- Installer creates a Python virtual environment and installs dependencies
-
-**Hardware-control status:** The power, colour, brightness and effect controls are currently UI placeholders. The Bluetooth scan can discover the device, but the GATT services, writable characteristic and command format still need to be identified before the app can control the strip.
+- Touchscreen-friendly power, brightness and colour controls
+- Bluetooth discovery and device selection
+- Built-in Rainbow and Colour Jump effects
+- Local-network control for Apple Siri Shortcuts (no cloud API or subscription)
+- Token-protected HTTP endpoint; token stored in `~/.config/pi-led/remote-token`
 
 ## Install on Raspberry Pi OS Desktop
-
-From a terminal, in the cloned repository folder:
 
 ```bash
 git clone https://github.com/logwgiem-oss/Pi-LED.git
@@ -22,15 +18,40 @@ cd Pi-LED
 bash install.sh
 ```
 
-After installation, launch **Pi-LED** from the Applications menu or the desktop shortcut (if the Desktop folder exists).
+Launch **Pi-LED** from the Applications menu or desktop shortcut. The local Siri-control server starts automatically on port 8765. The Pi and iPhone must be on the same trusted Wi-Fi network.
 
-The installer uses a per-app Python virtual environment rather than modifying system Python. Raspberry Pi OS documents virtual environments as the supported approach for pip-installed packages on Bookworm and later.
+## Set up Siri Shortcuts
 
-## Development
+1. Open Pi-LED on the Raspberry Pi and tap **SIRI** in the bottom bar.
+2. On the iPhone, open **Shortcuts**, create a new shortcut, and add **Get Contents of URL**.
+3. Set the URL to the address shown in Pi-LED, ending in `/api/command`.
+4. Set the method to **POST**.
+5. Set the request body to **JSON**.
+6. Add a request header: key `Authorization`, value `Bearer YOUR_TOKEN` (replace with the token shown in Pi-LED).
+7. Use one of the JSON request bodies below. Name the shortcut, then run it by asking Siri for that shortcut's name.
 
-- `app.py` — Tkinter interface and BLE discovery
-- `requirements.txt` — Python package dependencies
+| Action | JSON body |
+|---|---|
+| Turn on | `{"command":"power","on":true}` |
+| Turn off | `{"command":"power","on":false}` |
+| Red | `{"command":"colour","hex":"#ff0000"}` |
+| Blue | `{"command":"colour","hex":"#0000ff"}` |
+| Set brightness to 50% | `{"command":"brightness","value":50}` |
+| Rainbow effect | `{"command":"effect","name":"rainbow"}` |
+| Colour jump | `{"command":"effect","name":"colour_jump"}` |
+| Stop effects/audio | `{"command":"stop"}` |
+
+The Pi must already have the LED selected in the Pi-LED app. If the Pi's Wi-Fi address changes, update the shortcut URL. A DHCP reservation in the router can keep that address stable.
+
+## Security note
+
+This lightweight local endpoint uses a secret bearer token but plain HTTP. Use it only on a trusted private Wi-Fi network, keep the token private, and do not expose port 8765 to the internet. The token file is created with owner-only permissions.
+
+## Project files
+
+- `app.py` — touchscreen interface and Bluetooth control
+- `mohuan.py` — BLE packet transport
+- `remote.py` — authenticated local Siri-control server
 - `install.sh` — Raspberry Pi OS installer
-- `assets/pi-led.svg` — app icon
-
-The app runs locally on the Raspberry Pi. GitHub hosts the source code; GitHub Pages is not required.
+- `requirements.txt` — Python dependencies
+- `assets/pi-led.svg` — application icon
