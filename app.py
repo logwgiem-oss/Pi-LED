@@ -321,7 +321,7 @@ class MohuanApp:
             for device in devices:
                 if device.address:
                     found[device.address] = (device.name or "Unknown device", device.address)
-            self.results.put(("scan", list(found.values()))
+            self.results.put(("scan", list(found.values())))
         except Exception as exc:
             self.results.put(("error", f"Bluetooth scan failed: {exc}"))
 
