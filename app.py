@@ -364,11 +364,8 @@ class MohuanApp:
     def handle_remote_command(self, data):
         command = data.get("command")
         if command == "power":
-            value = data.get("on")
-            if not isinstance(value, bool): return
-            self.power = value
-            self.power_btn.config(text="TURN OFF" if value else "TURN ON", bg="#dc4444" if value else "#16a34a")
-            self._send_led_packet(make_power_packet(value), "power on" if value else "power off")
+            # Match the touchscreen button exactly: Siri presses the same toggle action.
+            self.toggle_power()
         elif command == "colour":
             value = data.get("hex", "")
             if not isinstance(value, str) or len(value) != 7 or not value.startswith("#"): return
