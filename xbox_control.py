@@ -13,32 +13,7 @@ from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "pi-led" / "xbox.json"
 PORT = 5050
-# Console network details supplied by the user.
-XBOX_IP = "192.168.1.187"
-XBOX_MAC = "50-1A-C5-CC-70-DA"
-
-
-def _send_magic_packet():
-    """Try standard Wake-on-LAN using the console's wireless MAC address."""
-    mac = bytes.fromhex(XBOX_MAC.replace("-", "").replace(":", ""))
-    if len(mac) != 6:
-        raise ValueError("Xbox MAC address must contain 6 bytes")
-    packet = b"\xff" * 6 + mac * 16
-    errors = []
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for destination in ((XBOX_IP, 9), ("192.168.1.255", 9),
-                            (XBOX_IP, 7), ("192.168.1.255", 7)):
-            try:
-                sock.sendto(packet, destination)
-            except OSError as exc:
-                errors.append(str(exc))
-    if errors and len(errors) == 4:
-        raise OSError("; ".join(errors))
-    return {"name": "Xbox One", "address": XBOX_IP}
-# Known console address supplied by the user; direct discovery avoids relying only on broadcast.
-XBOX_IP = "192.168.1.187"
-
+# SmartGlass discovery uses network broadcast, as in Homey's Xbox driver.
 
 def _sg_string(value):
     raw = value.encode("utf-8")
@@ -117,12 +92,12 @@ def discover_and_save():
     """Discover an awake Xbox One and save its SmartGlass identity."""
     # SmartGlass discovery: DD00 + 10-byte payload (flags, client type,
     # minimum protocol version, maximum protocol version), all big-endian.
-    payload = struct.pack("!IHHH", 0, 0x06, 0, 2)
+    payload = struct.pack("!IHHH", 0, 3, 0, 2)
     packet = struct.pack("!HHH", 0xDD00, len(payload), 0) + payload
     found = {}
     parse_errors = []
     received = 0
-    destinations = [(XBOX_IP, PORT), ("255.255.255.255", PORT), ("239.255.255.250", PORT)]
+    destinations = [("255.255.255.255", PORT), ("239.255.255.250", PORT)]
     subnet_broadcast = _local_broadcast_address()
     if subnet_broadcast and subnet_broadcast != "255.255.255.255":
         destinations.insert(0, (subnet_broadcast, PORT))
