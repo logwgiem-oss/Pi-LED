@@ -67,37 +67,71 @@ def _parse_discovery_response(packet, address):
             "device_type": device_type, "flags": flags}
 
 
+def _local_broadcast_address():
+    """Return this Pi's subnet broadcast address when running on Linux."""
+    try:
+        import fcntl
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("192.0.2.1", 80))
+            local_ip = probe.getsockname()[0]
+            request = struct.pack("256s", b"wlan0")
+            netmask = socket.inet_ntoa(fcntl.ioctl(probe.fileno(), 0x891b, request)[20:24])
+            import ipaddress
+            return str(ipaddress.IPv4Network(f"{local_ip}/{netmask}", strict=False).broadcast_address)
+        finally:
+            probe.close()
+    except (OSError, ImportError, ValueError):
+        return None
+
+
 def discover_and_save():
     """Discover an awake Xbox One and save its SmartGlass identity."""
+    # SmartGlass discovery: DD00 + 10-byte payload (flags, client type,
+    # minimum protocol version, maximum protocol version), all big-endian.
     payload = struct.pack("!IHHH", 0, 0x06, 0, 2)
     packet = struct.pack("!HHH", 0xDD00, len(payload), 0) + payload
     found = {}
+    parse_errors = []
+    received = 0
+    destinations = [("255.255.255.255", PORT), ("239.255.255.250", PORT)]
+    subnet_broadcast = _local_broadcast_address()
+    if subnet_broadcast and subnet_broadcast != "255.255.255.255":
+        destinations.insert(0, (subnet_broadcast, PORT))
+
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        sock.settimeout(0.4)
+        sock.settimeout(0.25)
         sock.bind(("", 0))
-        for destination in (("255.255.255.255", PORT), ("239.255.255.250", PORT)):
+        for destination in destinations:
             try:
                 sock.sendto(packet, destination)
-            except OSError:
-                pass
-        deadline = time.monotonic() + 4.0
-        while __import__("time").monotonic() < deadline:
+            except OSError as exc:
+                parse_errors.append(f"send to {destination[0]}: {exc}")
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline:
             try:
-                response, sender = sock.recvfrom(4096)
+                response, sender = sock.recvfrom(8192)
             except socket.timeout:
                 continue
+            received += 1
             try:
                 record = _parse_discovery_response(response, sender[0])
-            except (ValueError, OSError, subprocess.SubprocessError):
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                if len(parse_errors) < 4:
+                    parse_errors.append(f"reply from {sender[0]}: {exc}")
                 continue
             found[record["liveid"]] = record
 
     if not found:
+        if received:
+            detail = "; ".join(parse_errors[:3]) or "response did not match SmartGlass format"
+            raise RuntimeError(f"Received {received} network response(s), but could not read an Xbox identity: {detail}")
         raise RuntimeError(
-            "No Xbox SmartGlass response found. Make sure the Xbox is awake, "
-            "on the same Wi-Fi, and that SmartGlass/network discovery is enabled."
+            "No SmartGlass replies reached the Pi on UDP 5050. The Xbox must be awake "
+            "during first-time discovery and both devices must be on the same non-guest Wi-Fi. "
+            "Your router may be blocking device-to-device traffic."
         )
     record = next(iter(found.values()))
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
