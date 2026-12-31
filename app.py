@@ -132,8 +132,16 @@ class MohuanApp:
         self.sequence_index = 0
         self.sequence_running = False
         self.audio_process = None
-        self.ble_connection = PersistentBLEConnection(\n            lambda state: self.results.put(("ble_status", state))\n        )
+        self.device_config = Path.home() / ".config" / "pi-led" / "device.json"
+        self._load_saved_device()
+        self.ble_connection = PersistentBLEConnection(
+            lambda state: self.results.put(("ble_status", state))
+        )
         self._build()
+        if self.device_address:
+            self.connection_label.config(text=f"Remembered: {self.device_name} • connecting…", fg=ACCENT)
+            self.inspect_button.config(state="normal")
+            self.ble_connection.select(self.device_address)
         root.after(150, self._poll_results)
         root.protocol("WM_DELETE_WINDOW", self.close)
         try:
@@ -142,6 +150,31 @@ class MohuanApp:
             self.remote_server = None
             error_text = str(exc)
             self.root.after(500, lambda error=error_text: messagebox.showwarning("Siri control unavailable", f"Could not start local Siri control: {error}"))
+
+    def _load_saved_device(self):
+        """Restore the last selected LED controller from the user's config folder."""
+        try:
+            saved = json.loads(self.device_config.read_text(encoding="utf-8"))
+            address = saved.get("address")
+            name = saved.get("name")
+            if isinstance(address, str) and address and isinstance(name, str) and name:
+                self.device_address = address
+                self.device_name = name
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def _save_selected_device(self):
+        """Remember the selected controller across app restarts."""
+        try:
+            self.device_config.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.device_config.with_suffix(".tmp")
+            temporary.write_text(json.dumps({
+                "name": self.device_name,
+                "address": self.device_address
+            }), encoding="utf-8")
+            temporary.replace(self.device_config)
+        except OSError as exc:
+            self.status.config(text=f"Could not save LED selection: {exc}")
 
     def _build(self):
         header = tk.Frame(self.root, bg=BG)
@@ -457,6 +490,7 @@ class MohuanApp:
                 self.status.config(text="Tap a device in the list first")
                 return
             self.device_name, self.device_address = self.discovered_devices[selection[0]]
+            self._save_selected_device()
             self.connection_label.config(text=f"Connecting to: {self.device_name}…", fg=ACCENT)
             self.ble_connection.select(self.device_address)
             self.inspect_button.config(state="normal")
