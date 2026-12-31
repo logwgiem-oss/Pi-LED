@@ -52,8 +52,11 @@ def _parse_discovery_response(packet, address):
     payload = packet[6:6 + payload_length]
     if len(payload) < 10:
         raise ValueError("Xbox discovery response was incomplete")
-    flags, device_type, _reserved = struct.unpack_from("!IHH", payload)
-    name, offset = _read_sg_string(payload, 8)
+    # Discovery payload begins with uint32 flags and uint16 device type.
+    # The console name SGString follows immediately at offset 6 (there is
+    # no reserved uint16 here).
+    flags, device_type = struct.unpack_from("!IH", payload)
+    name, offset = _read_sg_string(payload, 6)
     _uuid, offset = _read_sg_string(payload, offset)
     if offset + 6 > len(payload):
         raise ValueError("Xbox certificate details were incomplete")
