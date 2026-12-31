@@ -43,6 +43,26 @@ Launch **Pi-LED** from the Applications menu or desktop shortcut. The local Siri
 
 The Pi must already have the LED selected in the Pi-LED app. If the Pi's Wi-Fi address changes, update the shortcut URL. A DHCP reservation in the router can keep that address stable.
 
+## Xbox One wake and Gaming Time
+
+The Pi can discover an awake Xbox One on the same local network, save its
+SmartGlass Live ID and last-known address in
+`~/.config/pi-led/xbox.json`, and use that saved identity for later wake
+requests. The first discovery must be run while the Xbox is awake and in
+Sleep/Standby mode must be enabled for network wake to work.
+
+Send these commands to the existing `/api/command` endpoint:
+
+| Action | JSON body |
+|---|---|
+| Discover and remember Xbox (run once while awake) | `{"command":"xbox_discover"}` |
+| Wake remembered Xbox | `{"command":"xbox_wake"}` |
+| Wake Xbox and turn LEDs on | `{"command":"gaming_time"}` |
+
+The saved identity persists across Pi-LED restarts. If the console is reset or
+its network identity changes, run discovery again. The wake request is local
+SmartGlass UDP traffic; the Pi and Xbox must be on the same LAN.
+
 ## Security note
 
 This lightweight local endpoint uses a secret bearer token but plain HTTP. Use it only on a trusted private Wi-Fi network, keep the token private, and do not expose port 8765 to the internet. The token file is created with owner-only permissions.
