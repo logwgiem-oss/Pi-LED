@@ -1,18 +1,48 @@
 #!/usr/bin/env python3
-"""Pi-LED touchscreen app: discovers BJ_LED and inspects its BLE services.
-
-No Bluetooth writes are sent. Power/colour/effect controls remain disabled
-as hardware commands until the controller protocol is understood.
-"""
+"""Pi-LED: Raspberry Pi touchscreen controller and custom action buttons."""
 import asyncio
+import json
+import math
 import queue
+import shutil
+import subprocess
+import tempfile
 import threading
 import tkinter as tk
-from tkinter import scrolledtext
+import wave
+from pathlib import Path
+from tkinter import messagebox, scrolledtext, simpledialog
 
 BG, PANEL = "#101827", "#1e293b"
 TEXT, MUTED, ACCENT = "#f8fafc", "#94a3b8", "#38bdf8"
 TARGET_NAME = "BJ_LED"
+CONFIG_DIR = Path.home() / ".config" / "pi-led"
+BUTTONS_FILE = CONFIG_DIR / "buttons.json"
+SOUND_FILE = Path(tempfile.gettempdir()) / "pi-led-alarm.wav"
+ACTION_LABELS = {
+    "flash_red": "Flash red (LED support pending)",
+    "sound": "Play alarm sound",
+    "wait": "Wait 1 second",
+    "stop": "Stop sequence",
+}
+
+
+def make_alarm_wav():
+    """Create a short, moderate-volume two-tone alert using the Python standard library."""
+    rate, duration, volume = 22050, 1.8, 0.22
+    with wave.open(str(SOUND_FILE), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        frames = bytearray()
+        for i in range(int(rate * duration)):
+            t = i / rate
+            freq = 660 if int(t / 0.3) % 2 == 0 else 880
+            fade = min(1.0, t / 0.04, (duration - t) / 0.06)
+            sample = int(32767 * volume * max(0, fade) *
+                         math.sin(2 * math.pi * freq * t))
+            frames.extend(sample.to_bytes(2, "little", signed=True))
+        wav.writeframes(frames)
 
 
 class MohuanApp:
@@ -28,8 +58,34 @@ class MohuanApp:
         self.results = queue.Queue()
         self.busy = False
         self.device_address = None
+        self.custom_buttons = []
+        self.sequence = []
+        self.sequence_index = 0
+        self.sequence_running = False
+        self.audio_process = None
+        self._load_buttons()
         self._build()
+        self._refresh_custom_buttons()
         root.after(150, self._poll_results)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def _load_buttons(self):
+        try:
+            data = json.loads(BUTTONS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                self.custom_buttons = [
+                    item for item in data
+                    if isinstance(item, dict) and isinstance(item.get("name"), str)
+                    and isinstance(item.get("actions"), list)
+                ]
+        except (OSError, ValueError):
+            self.custom_buttons = []
+
+    def _save_buttons(self):
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        BUTTONS_FILE.write_text(
+            json.dumps(self.custom_buttons, indent=2), encoding="utf-8"
+        )
 
     def _build(self):
         header = tk.Frame(self.root, bg=BG)
@@ -40,50 +96,48 @@ class MohuanApp:
                  font=("Arial", 8, "bold")).pack(side="right")
 
         connection = tk.Frame(self.root, bg=PANEL)
-        connection.pack(fill="x", padx=8, pady=4)
+        connection.pack(fill="x", padx=8, pady=3)
         self.connection_label = tk.Label(
             connection, text="Not connected • BJ_LED", bg=PANEL, fg=MUTED,
             font=("Arial", 9, "bold"), anchor="w"
         )
-        self.connection_label.pack(side="left", padx=7, pady=5, expand=True, fill="x")
+        self.connection_label.pack(side="left", padx=6, pady=4, expand=True, fill="x")
         self.scan_button = tk.Button(
             connection, text="SCAN", command=self.scan_bluetooth,
             bg=ACCENT, fg="#082f49", relief="flat", font=("Arial", 8, "bold")
         )
-        self.scan_button.pack(side="right", padx=(2, 5), pady=4, ipadx=5, ipady=3)
+        self.scan_button.pack(side="right", padx=3, pady=3, ipadx=4)
         self.inspect_button = tk.Button(
             connection, text="INSPECT", command=self.inspect_bluetooth,
             state="disabled", bg="#a78bfa", fg="#1e1b4b",
             relief="flat", font=("Arial", 8, "bold")
         )
-        self.inspect_button.pack(side="right", padx=2, pady=4, ipadx=5, ipady=3)
+        self.inspect_button.pack(side="right", padx=2, pady=3, ipadx=4)
 
-        tk.Label(self.root, text="POWER & BRIGHTNESS", bg=BG, fg=TEXT,
-                 font=("Arial", 9, "bold")).pack(anchor="w", padx=11)
         panel = tk.Frame(self.root, bg=PANEL)
         panel.pack(fill="x", padx=8, pady=3)
         self.power_btn = tk.Button(
             panel, text="TURN ON", command=self.toggle_power, bg="#16a34a",
             fg="white", relief="flat", font=("Arial", 11, "bold")
         )
-        self.power_btn.pack(fill="x", padx=6, pady=(4, 1))
+        self.power_btn.pack(fill="x", padx=5, pady=(4, 1))
         row = tk.Frame(panel, bg=PANEL)
-        row.pack(fill="x", padx=7)
+        row.pack(fill="x", padx=6)
         tk.Label(row, text="Brightness", bg=PANEL, fg=TEXT).pack(side="left")
         self.brightness_value = tk.Label(row, text="75%", bg=PANEL, fg=TEXT)
         self.brightness_value.pack(side="right")
         self.brightness = tk.Scale(
             panel, from_=0, to=100, orient="horizontal",
             command=self.on_brightness, showvalue=False, bg=PANEL, fg=TEXT,
-            troughcolor="#475569", highlightthickness=0, sliderlength=22, bd=0
+            troughcolor="#475569", highlightthickness=0, sliderlength=20, bd=0
         )
         self.brightness.set(75)
-        self.brightness.pack(fill="x", padx=5, pady=(0, 1))
+        self.brightness.pack(fill="x", padx=4, pady=(0, 1))
 
         tk.Label(self.root, text="COLOUR", bg=BG, fg=TEXT,
-                 font=("Arial", 9, "bold")).pack(anchor="w", padx=11)
+                 font=("Arial", 8, "bold")).pack(anchor="w", padx=10)
         colour_row = tk.Frame(self.root, bg=BG)
-        colour_row.pack(fill="x", padx=7, pady=2)
+        colour_row.pack(fill="x", padx=6, pady=1)
         for name, value in [("Red","#ef4444"),("Blue","#3b82f6"),
                             ("Green","#22c55e"),("Purple","#a855f7"),
                             ("Amber","#f59e0b"),("White","#ffffff")]:
@@ -91,38 +145,170 @@ class MohuanApp:
                 colour_row, text=name,
                 command=lambda n=name,c=value:self.choose_colour(n,c),
                 bg=value, fg="#111827" if name in ("Amber","White") else "white",
-                relief="flat", font=("Arial", 8, "bold")
-            ).pack(side="left", expand=True, fill="x", padx=2, ipady=4)
+                relief="flat", font=("Arial", 7, "bold")
+            ).pack(side="left", expand=True, fill="x", padx=2, ipady=3)
 
-        tk.Label(self.root, text="EFFECT", bg=BG, fg=TEXT,
-                 font=("Arial", 9, "bold")).pack(anchor="w", padx=11)
-        effect_row = tk.Frame(self.root, bg=BG)
-        effect_row.pack(fill="x", padx=7, pady=2)
-        for name in ("Static", "Rainbow", "Pulse", "Fade"):
+        custom_bar = tk.Frame(self.root, bg=BG)
+        custom_bar.pack(fill="x", padx=8, pady=(3, 0))
+        tk.Label(custom_bar, text="MY BUTTONS", bg=BG, fg=TEXT,
+                 font=("Arial", 8, "bold")).pack(side="left")
+        tk.Button(custom_bar, text="EDIT / ADD", command=self.open_button_editor,
+                  bg="#334155", fg=TEXT, relief="flat",
+                  font=("Arial", 8, "bold")).pack(side="right")
+        self.custom_area = tk.Frame(self.root, bg=BG)
+        self.custom_area.pack(fill="x", padx=6, pady=2)
+
+        footer = tk.Frame(self.root, bg=BG)
+        footer.pack(side="bottom", fill="x", padx=8, pady=3)
+        self.status = tk.Label(footer, text="Ready • scan for BJ_LED",
+                               bg=BG, fg=MUTED, font=("Arial", 7), anchor="w")
+        self.status.pack(side="left", expand=True, fill="x")
+        tk.Button(footer, text="STOP", command=self.stop_all,
+                  bg="#b91c1c", fg="white", relief="flat",
+                  font=("Arial", 9, "bold")).pack(side="right", ipadx=9)
+
+    def _refresh_custom_buttons(self):
+        for child in self.custom_area.winfo_children():
+            child.destroy()
+        for item in self.custom_buttons[:4]:
             tk.Button(
-                effect_row, text=name, command=lambda n=name:self.choose_effect(n),
-                bg="#334155", fg=TEXT, relief="flat",
-                font=("Arial", 8, "bold")
-            ).pack(side="left", expand=True, fill="x", padx=2, ipady=4)
+                self.custom_area, text=item["name"],
+                command=lambda b=item:self.run_custom_button(b),
+                bg=item.get("color", "#334155"), fg="white",
+                relief="flat", font=("Arial", 8, "bold")
+            ).pack(side="left", expand=True, fill="x", padx=2, ipady=5)
+        if not self.custom_buttons:
+            tk.Label(self.custom_area, text="No saved buttons yet — choose EDIT / ADD",
+                     bg=BG, fg=MUTED, font=("Arial", 7)).pack(anchor="w")
 
-        self.status = tk.Label(
-            self.root, text="Ready • scan for BJ_LED to begin",
-            bg=BG, fg=MUTED, font=("Arial", 8), anchor="w", wraplength=455
-        )
-        self.status.pack(side="bottom", fill="x", padx=9, pady=4)
+    def open_button_editor(self):
+        win = tk.Toplevel(self.root)
+        win.title("Create a custom button")
+        win.configure(bg=BG)
+        win.geometry("390x300")
+        tk.Label(win, text="BUTTON NAME", bg=BG, fg=TEXT,
+                 font=("Arial", 9, "bold")).pack(anchor="w", padx=10, pady=(9, 2))
+        name_var = tk.StringVar(value="RED ALERT")
+        tk.Entry(win, textvariable=name_var, font=("Arial", 12)).pack(fill="x", padx=10)
+        tk.Label(win, text="ACTIONS — add them in the order they should run",
+                 bg=BG, fg=TEXT, font=("Arial", 8, "bold")).pack(anchor="w", padx=10, pady=(8, 2))
+        action_var = tk.StringVar(value="Play alarm sound")
+        choices = list(ACTION_LABELS.values())
+        menu = tk.OptionMenu(win, action_var, *choices)
+        menu.config(bg=PANEL, fg=TEXT, highlightthickness=0, relief="flat")
+        menu.pack(fill="x", padx=10)
+        action_list = tk.Listbox(win, height=5, bg=PANEL, fg=TEXT,
+                                 selectbackground="#2563eb")
+        action_list.pack(fill="both", expand=True, padx=10, pady=5)
+        actions = []
 
-    def _start_job(self, label, worker):
+        def add_action():
+            label = action_var.get()
+            key = next(k for k, v in ACTION_LABELS.items() if v == label)
+            actions.append({"type": key})
+            action_list.insert("end", f"{len(actions)}. {label}")
+
+        def remove_action():
+            selected = action_list.curselection()
+            if selected:
+                index = selected[0]
+                action_list.delete(index)
+                actions.pop(index)
+                action_list.delete(0, "end")
+                for i, action in enumerate(actions, 1):
+                    action_list.insert("end", f"{i}. {ACTION_LABELS[action['type']]}")
+
+        controls = tk.Frame(win, bg=BG)
+        controls.pack(fill="x", padx=10, pady=3)
+        tk.Button(controls, text="ADD ACTION", command=add_action,
+                  bg=ACCENT, fg="#082f49", relief="flat").pack(side="left")
+        tk.Button(controls, text="REMOVE", command=remove_action,
+                  bg="#475569", fg=TEXT, relief="flat").pack(side="left", padx=5)
+
+        def save():
+            name = name_var.get().strip()
+            if not name:
+                messagebox.showinfo("Name needed", "Give your button a name.", parent=win)
+                return
+            if not actions:
+                messagebox.showinfo("Add an action", "Add at least one action.", parent=win)
+                return
+            self.custom_buttons.append({
+                "name": name[:22], "color": "#7f1d1d" if "ALERT" in name.upper() else "#334155",
+                "actions": list(actions)
+            })
+            self._save_buttons()
+            self._refresh_custom_buttons()
+            win.destroy()
+            self.status.config(text=f"Saved custom button: {name}")
+
+        tk.Button(win, text="SAVE BUTTON", command=save, bg="#16a34a",
+                  fg="white", relief="flat", font=("Arial", 9, "bold")).pack(
+                      fill="x", padx=10, pady=(3, 8))
+
+    def run_custom_button(self, button):
+        self.stop_all(update_status=False)
+        self.sequence = list(button.get("actions", []))
+        self.sequence_index = 0
+        self.sequence_running = True
+        self.status.config(text=f"Running: {button['name']}")
+        self._run_next_action()
+
+    def _run_next_action(self):
+        if not self.sequence_running:
+            return
+        if self.sequence_index >= len(self.sequence):
+            self.sequence_running = False
+            self.status.config(text="Custom button finished")
+            return
+        action = self.sequence[self.sequence_index]
+        self.sequence_index += 1
+        kind = action.get("type")
+        if kind == "sound":
+            self.play_alarm()
+            self.root.after(1900, self._run_next_action)
+        elif kind == "wait":
+            self.root.after(1000, self._run_next_action)
+        elif kind == "flash_red":
+            self.status.config(text="Red flash selected • waiting for BJ_LED protocol")
+            self.root.after(100, self._run_next_action)
+        elif kind == "stop":
+            self.stop_all()
+        else:
+            self.root.after(10, self._run_next_action)
+
+    def play_alarm(self):
+        if not shutil.which("aplay"):
+            self.status.config(text="Sound needs aplay (installer includes alsa-utils)")
+            return
+        try:
+            make_alarm_wav()
+            self.audio_process = subprocess.Popen(
+                ["aplay", "-q", str(SOUND_FILE)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            self.status.config(text="Playing Pi-LED alert sound")
+        except OSError as exc:
+            self.status.config(text=f"Could not play sound: {exc}")
+
+    def stop_all(self, update_status=True):
+        self.sequence_running = False
+        self.sequence = []
+        self.sequence_index = 0
+        if self.audio_process and self.audio_process.poll() is None:
+            self.audio_process.terminate()
+        self.audio_process = None
+        if update_status:
+            self.status.config(text="Stopped custom actions and audio")
+
+    def scan_bluetooth(self):
         if self.busy:
             return
         self.busy = True
         self.scan_button.config(state="disabled")
         self.inspect_button.config(state="disabled")
-        self.connection_label.config(text=label, fg=ACCENT)
-        threading.Thread(target=worker, daemon=True).start()
-
-    def scan_bluetooth(self):
-        self._start_job("Scanning for BJ_LED…", self._scan_worker)
-        self.status.config(text="Searching nearby Bluetooth devices…")
+        self.connection_label.config(text="Scanning for BJ_LED…", fg=ACCENT)
+        threading.Thread(target=self._scan_worker, daemon=True).start()
 
     def _scan_worker(self):
         try:
@@ -135,10 +321,13 @@ class MohuanApp:
             self.results.put(("error", f"Bluetooth scan failed: {exc}"))
 
     def inspect_bluetooth(self):
-        if not self.device_address:
+        if not self.device_address or self.busy:
             return
-        self._start_job("Connecting to BJ_LED…", self._inspect_worker)
-        self.status.config(text="Connecting and reading the GATT service list…")
+        self.busy = True
+        self.scan_button.config(state="disabled")
+        self.inspect_button.config(state="disabled")
+        self.connection_label.config(text="Connecting to BJ_LED…", fg=ACCENT)
+        threading.Thread(target=self._inspect_worker, daemon=True).start()
 
     def _inspect_worker(self):
         async def inspect():
@@ -148,24 +337,14 @@ class MohuanApp:
                 lines.append(f"Connected: {client.is_connected}")
                 lines.append("GATT services and characteristics:")
                 for service in client.services:
-                    lines.append("")
-                    lines.append(f"Service: {service.uuid}")
-                    if service.description:
-                        lines.append(f"  Description: {service.description}")
+                    lines += ["", f"Service: {service.uuid}"]
                     for char in service.characteristics:
-                        props = ", ".join(char.properties) or "no properties listed"
                         lines.append(f"  Characteristic: {char.uuid}")
-                        lines.append(f"    Properties: {props}")
-                        if char.description:
-                            lines.append(f"    Description: {char.description}")
-                        for descriptor in char.descriptors:
-                            lines.append(f"    Descriptor: {descriptor.uuid}")
-            lines.extend(["", "No write commands were sent.",
-                          "Share this report so we can identify the correct controls."])
+                        lines.append(f"    Properties: {', '.join(char.properties)}")
+            lines += ["", "No LED write commands were sent."]
             return "\n".join(lines)
         try:
-            report = asyncio.run(inspect())
-            self.results.put(("inspect", report))
+            self.results.put(("inspect", asyncio.run(inspect())))
         except Exception as exc:
             self.results.put(("error", f"Could not inspect BJ_LED: {exc}"))
 
@@ -182,13 +361,13 @@ class MohuanApp:
                 self.device_address = payload[0][1]
                 self.connection_label.config(text="BJ_LED found", fg="#86efac")
                 self.inspect_button.config(state="normal")
-                self.status.config(text="BJ_LED found • press INSPECT to examine its controls")
+                self.status.config(text="BJ_LED found • press INSPECT to read its services")
             else:
                 self.connection_label.config(text="BJ_LED not found", fg="#fbbf24")
-                self.status.config(text="Switch on the strip and press SCAN again")
+                self.status.config(text="Switch on the strip and scan again")
         elif kind == "inspect":
             self.connection_label.config(text="GATT inspection complete", fg="#86efac")
-            self.status.config(text="Service report ready • no LED commands were sent")
+            self.inspect_button.config(state="normal")
             self._show_report(payload)
         else:
             self.connection_label.config(text="Bluetooth operation failed", fg="#fca5a5")
@@ -202,18 +381,16 @@ class MohuanApp:
         win.title("BJ_LED Bluetooth details")
         win.configure(bg=BG)
         win.geometry("460x300")
-        text = scrolledtext.ScrolledText(
-            win, wrap="word", bg=PANEL, fg=TEXT, insertbackground=TEXT,
-            font=("Courier", 9), padx=8, pady=8
-        )
-        text.pack(fill="both", expand=True, padx=6, pady=6)
-        text.insert("1.0", report)
-        text.config(state="disabled")
+        box = scrolledtext.ScrolledText(win, wrap="word", bg=PANEL, fg=TEXT,
+                                        font=("Courier", 9), padx=8, pady=8)
+        box.pack(fill="both", expand=True, padx=6, pady=6)
+        box.insert("1.0", report)
+        box.config(state="disabled")
         tk.Button(win, text="CLOSE", command=win.destroy, bg=ACCENT,
                   fg="#082f49", relief="flat").pack(pady=(0, 6))
 
     def report(self, message):
-        self.status.config(text=message + " • hardware commands not enabled yet")
+        self.status.config(text=message + " • LED commands pending protocol")
 
     def toggle_power(self):
         self.power = not self.power
@@ -222,17 +399,16 @@ class MohuanApp:
         self.report("Power on selected" if self.power else "Power off selected")
 
     def on_brightness(self, value):
-        number = int(float(value))
-        self.brightness_value.config(text=f"{number}%")
-        self.report(f"Brightness {number}% selected")
+        self.brightness_value.config(text=f"{int(float(value))}%")
+        self.report(f"Brightness {int(float(value))}% selected")
 
     def choose_colour(self, name, value):
         self.colour = value
         self.report(f"{name} selected")
 
-    def choose_effect(self, name):
-        self.effect = name
-        self.report(f"{name} effect selected")
+    def close(self):
+        self.stop_all(update_status=False)
+        self.root.destroy()
 
 
 def main():
