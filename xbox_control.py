@@ -17,7 +17,7 @@ PORT = 5050
 
 def _sg_string(value):
     raw = value.encode("utf-8")
-    return struct.pack("!H", len(raw)) + raw + b"\\x00"
+    return struct.pack("!H", len(raw)) + raw + b"\x00"
 
 
 def _read_sg_string(data, offset):
@@ -26,8 +26,8 @@ def _read_sg_string(data, offset):
     length = struct.unpack_from("!H", data, offset)[0]
     start = offset + 2
     end = start + length
-    if end >= len(data):
-        raise ValueError("Incomplete SmartGlass string data")
+    if end >= len(data) or data[end] != 0:
+        raise ValueError("SmartGlass string terminator is missing")
     return data[start:end].decode("utf-8", errors="replace"), end + 1
 
 
