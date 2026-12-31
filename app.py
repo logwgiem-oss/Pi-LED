@@ -3,7 +3,6 @@
 import asyncio
 import colorsys
 import json
-import secrets
 import socket
 import math
 import queue
@@ -30,23 +29,8 @@ ACTION_LABELS = {
 }
 
 
-# Local, token-protected HTTP bridge for Siri Shortcuts.
+# Local-network HTTP bridge for Siri Shortcuts.
 REMOTE_PORT = 8765
-REMOTE_CONFIG = Path.home() / ".config" / "pi-led"
-REMOTE_TOKEN = REMOTE_CONFIG / "remote-token"
-
-def _remote_token():
-    REMOTE_CONFIG.mkdir(parents=True, exist_ok=True)
-    try:
-        token = REMOTE_TOKEN.read_text(encoding="utf-8").strip()
-        if len(token) >= 32:
-            return token
-    except OSError:
-        pass
-    token = secrets.token_urlsafe(32)
-    REMOTE_TOKEN.write_text(token + chr(10), encoding="utf-8")
-    REMOTE_TOKEN.chmod(0o600)
-    return token
 
 def _lan_ip():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -61,7 +45,6 @@ def _lan_ip():
 class PiLEDHTTPServer:
     def __init__(self, callback):
         self.callback = callback
-        self.token = _remote_token()
         owner = self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_args):
@@ -82,10 +65,6 @@ class PiLEDHTTPServer:
             def do_POST(self):
                 if self.path != "/api/command":
                     self.reply(404, {"error": "not found"})
-                    return
-                auth = self.headers.get("Authorization", "")
-                if not secrets.compare_digest(auth, "Bearer " + owner.token):
-                    self.reply(401, {"error": "unauthorized"})
                     return
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
@@ -369,8 +348,7 @@ class MohuanApp:
         messagebox.showinfo("Siri Shortcuts setup",
             "Create an iPhone Shortcut using Get Contents of URL.\n\n"
             f"URL: http://{self.remote_server.address}:{REMOTE_PORT}/api/command\n"
-            "Method: POST\nHeaders: Content-Type = application/json\n"
-            f"Authorization = Bearer {self.remote_server.token}\n\n"
+            "Method: POST\nHeader: Content-Type = application/json\n\n"
             "Request Body: JSON. Example to turn on:\n"
             '{"command":"power","on":true}\n\n'
             "Other commands:\n"
@@ -381,7 +359,7 @@ class MohuanApp:
             '{"command":"effect","name":"colour_jump"}\n'
             '{"command":"effect","name":"red_fade"}\n'
             '{"command":"stop"}\n\n'
-            "Use only on your trusted home Wi-Fi; never expose this port to the internet.")
+            "No token is needed. Use only on your trusted home Wi-Fi; anyone on that Wi-Fi who knows this address can control the LEDs. Never expose this port to the internet.")
 
     def handle_remote_command(self, data):
         command = data.get("command")
