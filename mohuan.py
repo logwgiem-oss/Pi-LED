@@ -51,6 +51,7 @@ class PersistentBLEConnection:
         self._ready = threading.Event()
         self._client = None
         self._lock = None
+        self._supervisor = None
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
         self._thread.start()
         self._ready.wait()
@@ -69,7 +70,21 @@ class PersistentBLEConnection:
 
     def select(self, address):
         self.address = address
-        asyncio.run_coroutine_threadsafe(self._connect(), self._loop)
+        def start_supervisor():
+            if self._supervisor:
+                self._supervisor.cancel()
+            self._supervisor = self._loop.create_task(self._supervise_connection())
+        self._loop.call_soon_threadsafe(start_supervisor)
+
+    async def _supervise_connection(self):
+        while self.address:
+            if not self._client or not self._client.is_connected:
+                await self._connect()
+            if self._client and self._client.is_connected:
+                while self.address and self._client and self._client.is_connected:
+                    await asyncio.sleep(4)
+            else:
+                await asyncio.sleep(2)
 
     async def _connect(self):
         async with self._lock:
