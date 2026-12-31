@@ -13,6 +13,7 @@ import wave
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, simpledialog
 from mohuan import send_packet, make_power_packet, make_colour_packet
+from remote import PiLEDHTTPServer, PORT
 
 BG, PANEL = "#101827", "#1e293b"
 TEXT, MUTED, ACCENT = "#f8fafc", "#94a3b8", "#38bdf8"
@@ -67,6 +68,7 @@ class MohuanApp:
         self._build()
         root.after(150, self._poll_results)
         root.protocol("WM_DELETE_WINDOW", self.close)
+        self.remote_server = PiLEDHTTPServer(\n            lambda data: self.root.after(0, lambda: self.handle_remote_command(data))\n        )
 
     def _build(self):
         header = tk.Frame(self.root, bg=BG)
@@ -159,8 +161,7 @@ class MohuanApp:
         self.status = tk.Label(footer, text="Ready • scan for BJ_LED",
                                bg=BG, fg=MUTED, font=("Arial", 7), anchor="w")
         self.status.pack(side="left", expand=True, fill="x")
-        tk.Button(footer, text="STOP", command=self.stop_all,
-                  bg="#b91c1c", fg="white", relief="flat",
+        tk.Button(footer, text="SIRI", command=self.show_siri_help,\n                  bg="#334155", fg=TEXT, relief="flat",\n                  font=("Arial", 9, "bold")).pack(side="right", padx=4, ipadx=5)\n        tk.Button(footer, text="STOP", command=self.stop_all,\n                  bg="#b91c1c", fg="white", relief="flat",
                   font=("Arial", 9, "bold")).pack(side="right", ipadx=9)
 
     def open_colour_wheel(self):
@@ -437,8 +438,69 @@ class MohuanApp:
         brightness = int(self.brightness.get() * 255 / 100)
         self._send_led_packet(make_colour_packet(rgb, brightness), f"{name} colour")
 
+
+    def show_siri_help(self):
+        messagebox.showinfo(
+            "Siri Shortcuts — Pi-LED",
+            "Pi-LED local control is running.\n\n"
+            f"Server: http://{self.remote_server.address}:{PORT}\n"
+            f"Port: {PORT}\n\n"
+            "Bearer token (keep private):\n"
+            f"{self.remote_server.token}\n\n"
+            "In the iPhone Shortcuts app, create a shortcut with "
+            "a 'Get Contents of URL' action. Set URL to "
+            f"http://{self.remote_server.address}:{PORT}/api/command, "
+            "method POST, request body JSON, and add header "
+            "'Authorization' with value 'Bearer ' followed by the token above. "
+            "Add a JSON body such as {\"command\":\"power\",\"on\":true}. "
+            "Then name it 'Turn LEDs On' and say 'Siri, Turn LEDs On'.\n\n"
+            "Your iPhone and Pi must be on the same trusted Wi-Fi network. "
+            "This is local HTTP, not encrypted; do not use it on public Wi-Fi "
+            "or share the token."
+        )
+
+    def handle_remote_command(self, data):
+        command = data.get("command")
+        if command == "power" and isinstance(data.get("on"), bool):
+            if self.power != data["on"]:
+                self.toggle_power()
+            self.status.config(text="Siri: power command received")
+        elif command == "colour":
+            value = data.get("hex", "")
+            if isinstance(value, str) and len(value) == 7 and value[0] == "#":
+                try:
+                    int(value[1:], 16)
+                    self.choose_colour("Siri", value.lower())
+                    self.status.config(text="Siri: colour command received")
+                except ValueError:
+                    self.status.config(text="Siri: invalid colour")
+            else:
+                self.status.config(text="Siri: use a colour like #ff0000")
+        elif command == "brightness":
+            value = data.get("value")
+            if isinstance(value, (int, float)) and 0 <= value <= 100:
+                self.brightness.set(value)
+                self.status.config(text="Siri: brightness command received")
+            else:
+                self.status.config(text="Siri: brightness must be 0–100")
+        elif command == "effect":
+            effects = {"rainbow": (0x0b, "Rainbow fade"),
+                       "colour_jump": (0x14, "Colour jump"),
+                       "color_jump": (0x14, "Color jump"),
+                       "red_fade": (0x01, "Red fade")}
+            selected = effects.get(data.get("name"))
+            if selected:
+                self.run_effect(*selected)
+            else:
+                self.status.config(text="Siri: unknown effect")
+        elif command == "stop":
+            self.stop_all()
+        else:
+            self.status.config(text="Siri: unsupported command")
+
     def close(self):
         self.stop_all(update_status=False)
+        self.remote_server.close()
         self.root.destroy()
 
 
