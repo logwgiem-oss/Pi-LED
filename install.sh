@@ -50,6 +50,7 @@ if [[ -d "\$SOURCE_DIR/.git" ]]; then
   cp "\$SOURCE_DIR/app.py" "\$INSTALL_DIR/app.py"
   cp "\$SOURCE_DIR/mohuan.py" "\$INSTALL_DIR/mohuan.py"
   cp "\$SOURCE_DIR/remote.py" "\$INSTALL_DIR/remote.py"
+  cp "\$SOURCE_DIR/xbox_control.py" "\$INSTALL_DIR/xbox_control.py"
 fi
 exec "\$VENV/bin/python" "\$INSTALL_DIR/app.py"
 EOF
