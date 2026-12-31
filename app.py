@@ -353,6 +353,7 @@ class MohuanApp:
             '{"command":"power","on":true}\n\n'
             "Other commands:\n"
             '{"command":"power","on":false}\n'
+            '{"command":"colour","name":"blue"}\n'
             '{"command":"colour","hex":"#ff0000"}\n'
             '{"command":"brightness","value":50}\n'
             '{"command":"effect","name":"rainbow"}\n'
@@ -364,22 +365,44 @@ class MohuanApp:
     def handle_remote_command(self, data):
         command = data.get("command")
         if command == "power":
-            # Match the touchscreen button exactly: Siri presses the same toggle action.
+            # Use the exact same handler as the touchscreen power button.
             self.toggle_power()
         elif command == "colour":
-            value = data.get("hex", "")
-            if not isinstance(value, str) or len(value) != 7 or not value.startswith("#"): return
-            try: int(value[1:], 16)
-            except ValueError: return
+            # Siri can send a preset name or a hex colour.
+            presets = {
+                "red": "#ef4444", "blue": "#3b82f6", "green": "#22c55e",
+                "purple": "#a855f7", "amber": "#f59e0b", "white": "#ffffff",
+                "cyan": "#06b6d4", "pink": "#ec4899", "orange": "#f97316",
+                "yellow": "#eab308", "teal": "#14b8a6", "warm": "#ffcc80"
+            }
+            value = data.get("hex")
+            if value is None and isinstance(data.get("name"), str):
+                value = presets.get(data["name"].strip().lower())
+            if not isinstance(value, str) or len(value) != 7 or not value.startswith("#"):
+                return
+            try:
+                int(value[1:], 16)
+            except ValueError:
+                return
             self.choose_colour("Siri", value)
         elif command == "brightness":
-            try: value = max(0, min(100, int(data.get("value"))))
-            except (TypeError, ValueError): return
+            try:
+                value = max(0, min(100, int(data.get("value"))))
+            except (TypeError, ValueError):
+                return
             self.brightness.set(value)
+            self.on_brightness(value)
         elif command == "effect":
-            effects = {"rainbow": (0x0b, "Rainbow fade"), "colour_jump": (0x14, "Colour jump"), "red_fade": (0x01, "Red fade")}
-            selected = effects.get(data.get("name"))
-            if selected: self.run_effect(*selected)
+            effects = {
+                "rainbow": lambda: self.run_effect(0x0b, "Rainbow fade"),
+                "colour_jump": lambda: self.run_effect(0x14, "Colour jump"),
+                "color_jump": lambda: self.run_effect(0x14, "Colour jump"),
+                "red_fade": self.fade_red_action,
+                "alarm": self.fade_red_action
+            }
+            action = effects.get(str(data.get("name", "")).strip().lower())
+            if action:
+                action()
         elif command == "stop":
             self.stop_all()
 
